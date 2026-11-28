@@ -5,8 +5,7 @@ import { SectionHeader } from "../SectionHeader";
 import { useDraftField } from "../../hooks/useDraftField";
 import type { AgentsConfig } from "../../../src/generated/AgentsConfig";
 import type { LlmToolsConfig } from "../../../src/generated/LlmToolsConfig";
-
-const LLM_ICON_NAMES = new Set(["claude", "codex", "gemini", "grok"]);
+import { codingAgentIconName } from "../../../src/brand-icons";
 
 interface NumberFieldProps {
   label: string;
@@ -104,28 +103,31 @@ export function CodingAgentsSection({
           <p className="op-body2 op-text-secondary op-mb-05">Detected LLM Tools</p>
           <div className="op-row op-gap-1 op-wrap op-mb-1">
             {detected.length > 0 ? (
-              detected.map((tool) => (
-                <span
-                  key={tool.name}
-                  title={
-                    tool.health_ok ? tool.path : `${tool.path} - health check failed; cannot launch`
-                  }
-                >
-                  <Chip
-                    label={
-                      <>
-                        {LLM_ICON_NAMES.has(tool.name) && (
-                          <i
-                            className={`op-brand-glyph opi-${tool.name === "grok" ? "xai" : tool.name}`}
-                          />
-                        )}
-                        {`${tool.name} ${tool.version}`}
-                      </>
+              detected.map((tool) => {
+                const iconName = codingAgentIconName(tool.name);
+                return (
+                  <span
+                    key={tool.name}
+                    title={
+                      tool.health_ok
+                        ? tool.path
+                        : `${tool.path} - health check failed; cannot launch`
                     }
-                    color={!tool.health_ok ? "error" : tool.version_ok ? "default" : "warning"}
-                  />
-                </span>
-              ))
+                  >
+                    <Chip
+                      label={
+                        <>
+                          {iconName && (
+                            <i aria-hidden="true" className={`op-brand-glyph opi-${iconName}`} />
+                          )}
+                          {`${tool.name} ${tool.version}`}
+                        </>
+                      }
+                      color={!tool.health_ok ? "error" : tool.version_ok ? "default" : "warning"}
+                    />
+                  </span>
+                );
+              })
             ) : (
               <span className="op-body2 op-text-secondary">
                 {llm_tools.detection_complete ? "No tools detected" : "Detection has not run"}

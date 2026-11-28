@@ -7,6 +7,7 @@ import type { ModelServerResponse } from "../generated/ModelServerResponse";
 import type { ModelServersResponse } from "../generated/ModelServersResponse";
 import type { ModelServerKindEntry } from "../generated/ModelServerKindEntry";
 import type { ModelServerModelsResponse } from "../generated/ModelServerModelsResponse";
+import { brandIconName } from "../brand-icons";
 
 interface ModelServerState {
   apiAvailable: boolean;
@@ -16,13 +17,9 @@ interface ModelServerState {
   models: Record<string, ModelServerModelsResponse>;
 }
 
-/**
- * Resolve a row's icon: the brand ThemeIcon (`operator-{brand}`) when the kind
- * carries a `brand_icon` basename, else the semantic codicon fallback. Mirrors
- * the PROVIDER_ICONS pattern used by the git/kanban sections.
- */
 function iconForKind(brand: string | null | undefined, fallback: string): string {
-  return brand ? `operator-${brand}` : fallback;
+  const name = brandIconName(brand);
+  return name ? `operator-${name}` : fallback;
 }
 
 export class ModelServerSection implements StatusSection {

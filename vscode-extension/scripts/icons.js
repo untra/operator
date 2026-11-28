@@ -11,12 +11,20 @@ async function main() {
     await generateFonts({ ...options, outputDir: temp });
     const original = await fs.readFile("package.json", "utf8");
     const manifest = JSON.parse(original);
-    const map = JSON.parse(await fs.readFile(path.join(temp, "operator-icons.json"), "utf8"));
+    const map = JSON.parse(await fs.readFile(path.join(temp, `${options.name}.json`), "utf8"));
+    const fontPath = path.posix.join(options.outputDir, `${options.name}.woff`);
     const icons = manifest.contributes.icons;
+    for (const name of Object.keys(map)) {
+      const id = `operator-${name}`;
+      icons[id] ??= { description: `${name} icon` };
+    }
     for (const [id, contribution] of Object.entries(icons)) {
       const name = id.replace(/^operator-/, "");
       if (!Object.hasOwn(map, name)) throw new Error("Missing SVG for " + id);
-      contribution.default.fontCharacter = "\\" + map[name].toString(16).toUpperCase();
+      contribution.default = {
+        fontPath,
+        fontCharacter: "\\" + map[name].toString(16).toUpperCase(),
+      };
     }
     const outputs = new Map();
     if (JSON.stringify(manifest) !== JSON.stringify(JSON.parse(original)))

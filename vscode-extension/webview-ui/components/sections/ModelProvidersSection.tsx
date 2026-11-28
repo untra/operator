@@ -1,5 +1,6 @@
 import { modelProviders as sectionMeta } from "../sectionMeta";
 import type { ModelServerResponse } from "../../../src/generated/ModelServerResponse";
+import { brandIconName } from "../../../src/brand-icons";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Alert, Button, Chip, IconButton, SelectInput, TextInput } from "../primitives";
 import { SectionHeader } from "../SectionHeader";
@@ -11,8 +12,6 @@ import type {
   DelegatorResponse,
   NavigationPrefill,
 } from "../../types/messages";
-
-const BRAND_ICONS = new Set(["anthropic", "google", "ollama", "openrouter", "xai", "lmstudio"]);
 
 interface ModelProvidersSectionProps {
   detectedTools: string[];
@@ -235,11 +234,10 @@ function ProviderGroup({
       <div className="op-col op-provider-list">
         {kinds.map((k) => {
           const instances = servers.filter((server) => server.kind === k.slug);
+          const iconName = brandIconName(k.brand_icon);
           return (
             <div key={k.slug} className="op-row op-gap-1 op-wrap">
-              {k.brand_icon && BRAND_ICONS.has(k.brand_icon) && (
-                <i className={`op-brand-glyph opi-${k.brand_icon}`} />
-              )}
+              {iconName && <i aria-hidden="true" className={`op-brand-glyph opi-${iconName}`} />}
               <span className="op-body2 op-provider-label">{k.display_name}</span>
               {instances.map((instance) => {
                 const state = connection(probes[instance.name]);

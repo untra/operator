@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import { codingAgentIconName } from "../brand-icons";
 import { StatusItem } from "../status-item";
 import type { SectionContext, StatusSection, LlmState, LlmToolInfo } from "./types";
 import type { SectionId, SectionHealth } from "../generated";
@@ -157,16 +158,12 @@ export class LlmSection implements StatusSection {
     if (this.state.detected) {
       for (const tool of this.state.toolDetails) {
         const hasModels = tool.models.length > 0;
+        const iconName = codingAgentIconName(tool.name);
         items.push(
           new StatusItem({
             label: tool.name,
             description: tool.version,
-            icon:
-              tool.name === "grok"
-                ? "operator-xai"
-                : ["claude", "codex", "gemini"].includes(tool.name)
-                  ? `operator-${tool.name}`
-                  : "terminal",
+            icon: iconName ? `operator-${iconName}` : "terminal",
             collapsibleState: hasModels
               ? vscode.TreeItemCollapsibleState.Collapsed
               : vscode.TreeItemCollapsibleState.None,

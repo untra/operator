@@ -827,6 +827,48 @@
           "fontPath": "images/icons/dist/operator-icons.woff",
           "fontCharacter": "\\F104"
         }
+      },
+      "operator-zedindustries": {
+        "description": "zedindustries icon",
+        "default": {
+          "fontPath": "images/icons/dist/operator-icons.woff",
+          "fontCharacter": "\\F102"
+        }
+      },
+      "operator-operator": {
+        "description": "operator icon",
+        "default": {
+          "fontPath": "images/icons/dist/operator-icons.woff",
+          "fontCharacter": "\\F107"
+        }
+      },
+      "operator-notification": {
+        "description": "notification icon",
+        "default": {
+          "fontPath": "images/icons/dist/operator-icons.woff",
+          "fontCharacter": "\\F10B"
+        }
+      },
+      "operator-keycloak": {
+        "description": "keycloak icon",
+        "default": {
+          "fontPath": "images/icons/dist/operator-icons.woff",
+          "fontCharacter": "\\F10F"
+        }
+      },
+      "operator-coder": {
+        "description": "coder icon",
+        "default": {
+          "fontPath": "images/icons/dist/operator-icons.woff",
+          "fontCharacter": "\\F117"
+        }
+      },
+      "operator-authentik": {
+        "description": "authentik icon",
+        "default": {
+          "fontPath": "images/icons/dist/operator-icons.woff",
+          "fontCharacter": "\\F11A"
+        }
       }
     },
     "viewsWelcome": [

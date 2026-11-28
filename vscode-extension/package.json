@@ -45,6 +45,10 @@
     "onCommand:operator.chooseConnection"
   ],
   "main": "./out/src/extension.js",
+  "extensionKind": [
+    "workspace",
+    "ui"
+  ],
   "contributes": {
     "viewsContainers": {
       "activitybar": [
@@ -82,7 +86,8 @@
           "id": "operator-campaigns",
           "name": "Campaigns",
           "type": "tree",
-          "visibility": "collapsed"
+          "visibility": "collapsed",
+          "when": "operator.premium"
         }
       ]
     },
@@ -90,9 +95,11 @@
       "title": "Operator Terminals",
       "properties": {
         "operator.webhookPort": {
-          "type": "number",
+          "type": "integer",
           "default": 7009,
-          "description": "Preferred port for webhook server (falls back to available port if busy)"
+          "description": "Preferred port for webhook server (falls back to available port if busy)",
+          "minimum": 1,
+          "maximum": 65535
         },
         "operator.autoStart": {
           "type": "boolean",
@@ -102,7 +109,8 @@
         "operator.terminalPrefix": {
           "type": "string",
           "default": "op-",
-          "description": "Prefix for operator-managed terminal names"
+          "description": "Prefix for operator-managed terminal names",
+          "deprecationMessage": "Terminal names are assigned by Operator sessions."
         },
         "operator.ticketsDir": {
           "type": "string",
@@ -112,16 +120,18 @@
         "operator.connectionMode": {
           "type": "string",
           "enum": [
+            "",
             "local",
             "remote"
           ],
-          "default": "local",
-          "description": "local uses Operator on this machine. remote uses the saved operator.apiUrl and does not download or start a binary."
+          "default": "",
+          "description": "Preferred option in the workspace connection picker.",
+          "scope": "application"
         },
         "operator.apiUrl": {
           "type": "string",
-          "default": "http://localhost:7008",
-          "description": "Operator REST API origin. In remote mode this is saved in User settings as an https origin. In local mode leave it unset so the extension follows .tickets/operator/api-session.json."
+          "default": "",
+          "description": "Operator REST API origin. Use an HTTPS origin in User settings for hosted Operator. A workspace URL suggests a server and requires confirmation. For local discovery, leave this unset."
         },
         "operator.opr8rPath": {
           "type": "string",
@@ -148,6 +158,18 @@
       {
         "command": "operator.signIn",
         "title": "Operator: Sign In"
+      },
+      {
+        "command": "operator.cancelApproval",
+        "title": "Operator: Cancel Sign-in"
+      },
+      {
+        "command": "operator.copyApprovalCode",
+        "title": "Operator: Copy Approval Code"
+      },
+      {
+        "command": "operator.disconnectWorkspace",
+        "title": "Operator: Disconnect This Workspace"
       },
       {
         "command": "operator.signOut",
@@ -204,8 +226,20 @@
         "title": "Operator: Download Operator"
       },
       {
+        "command": "operator.attachAgent",
+        "title": "Operator: Attach to Agent Terminal"
+      },
+      {
         "command": "operator.chooseConnection",
         "title": "Operator: Choose Connection"
+      },
+      {
+        "command": "operator.chooseLocalConnection",
+        "title": "Operator: Use Operator on this computer"
+      },
+      {
+        "command": "operator.chooseHostedConnection",
+        "title": "Operator: Connect to my organization’s server"
       },
       {
         "command": "operator.pauseQueue",
@@ -266,6 +300,11 @@
         "title": "Operator: Connect GitLab"
       },
       {
+        "command": "operator.createTicketsFromSelection",
+        "title": "Create Tickets from Selection or File",
+        "category": "Operator"
+      },
+      {
         "command": "operator.showCreateMenu",
         "title": "Operator: Create New..."
       },
@@ -290,13 +329,17 @@
         "title": "Operator: Open Settings"
       },
       {
+        "command": "operator.openApiSpec",
+        "title": "Operator: Open OpenAPI Specification"
+      },
+      {
         "command": "operator.openUi",
         "title": "Operator: Open Operator UI",
         "icon": "$(globe)"
       },
       {
         "command": "operator.openIssueTypes",
-        "title": "Operator: Open Issue Types in Operator UI"
+        "title": "Operator: Open Workflows (Issue Types) in Operator UI"
       },
       {
         "command": "operator.openProjects",
@@ -371,6 +414,30 @@
         "command": "operator.openCampaign",
         "title": "Operator: Open Campaign in Operator UI",
         "icon": "$(link-external)"
+      },
+      {
+        "command": "operator.retryConnection",
+        "title": "Retry Connection",
+        "category": "Operator"
+      },
+      {
+        "command": "operator.createTicket",
+        "title": "Create Ticket",
+        "icon": "$(add)"
+      },
+      {
+        "command": "operator.createWorkflow",
+        "title": "Create Workflow",
+        "icon": "$(type-hierarchy)"
+      },
+      {
+        "command": "operator.createTicketFromWorkflow",
+        "title": "Create ticket from workflow",
+        "icon": "$(add)"
+      },
+      {
+        "command": "operator.workflowActions",
+        "title": "Workflow Actions"
       }
     ],
     "keybindings": [
@@ -399,7 +466,7 @@
       "view/title": [
         {
           "command": "operator.refreshTickets",
-          "when": "view =~ /operator-/",
+          "when": "view =~ /operator-/ && view != operator-queue",
           "group": "navigation"
         },
         {
@@ -408,9 +475,24 @@
           "group": "navigation"
         },
         {
+          "command": "operator.createTicket",
+          "when": "view == operator-queue",
+          "group": "navigation@1"
+        },
+        {
+          "command": "operator.createWorkflow",
+          "when": "view == operator-queue",
+          "group": "navigation@2"
+        },
+        {
           "command": "operator.openQueue",
           "when": "view == operator-queue",
-          "group": "navigation"
+          "group": "navigation@3"
+        },
+        {
+          "command": "operator.refreshTickets",
+          "when": "view == operator-queue",
+          "group": "navigation@4"
         }
       ],
       "view/item/context": [
@@ -453,6 +535,11 @@
           "command": "operator.openCampaign",
           "when": "view == operator-campaigns && viewItem =~ /^campaign/",
           "group": "inline"
+        },
+        {
+          "command": "operator.createTicketFromWorkflow",
+          "when": "view == operator-status && viewItem == workflow",
+          "group": "inline"
         }
       ],
       "editor/context": [
@@ -483,6 +570,22 @@
         {
           "command": "operator.openCampaign",
           "when": "false"
+        },
+        {
+          "command": "operator.createTicketFromWorkflow",
+          "when": "false"
+        },
+        {
+          "command": "operator.workflowActions",
+          "when": "false"
+        },
+        {
+          "command": "operator.openRemoteTargets",
+          "when": "operator.premium"
+        },
+        {
+          "command": "operator.refreshCampaigns",
+          "when": "operator.premium"
         }
       ]
     },
@@ -490,8 +593,7 @@
       {
         "id": "operator-setup",
         "title": "Operator! Setup",
-        "when": "!operator.connectionChosen",
-        "description": "Use a free local Operator, or connect to a server you already run.",
+        "description": "Use Operator on this computer or connect to your organization’s server.",
         "icon": "images/operator-icon-128.png",
         "featuredFor": [
           "CLAUDE.md",
@@ -501,7 +603,7 @@
           {
             "id": "choose-connection",
             "title": "Choose how to connect",
-            "description": "Use Operator already running on this machine, run it for this folder, or connect to a server you operate.\n\n[Choose Connection](command:operator.chooseConnection)",
+            "description": "Use Operator on this computer or connect to your organization’s server.\n\n[Use Operator on this computer](command:operator.chooseLocalConnection)\n[Connect to my organization’s server](command:operator.chooseHostedConnection)",
             "media": {
               "markdown": "walkthrough/welcome.md"
             },
@@ -512,7 +614,7 @@
           {
             "id": "download-operator",
             "title": "Download Operator",
-            "when": "operator.connectionMode != 'remote'",
+            "when": "operator.connectionMode == 'local'",
             "description": "Download the Operator server binary to orchestrate LLM coding agents. This step is for a local install.\n\n[Download Operator](command:operator.downloadOperator)",
             "media": {
               "markdown": "walkthrough/welcome.md"
@@ -524,7 +626,7 @@
           {
             "id": "select-working-directory",
             "title": "Select Working Directory",
-            "when": "operator.connectionMode != 'remote'",
+            "when": "operator.connectionMode == 'local'",
             "description": "Choose a parent directory for your repositories.\n\n[Select Directory](command:operator.selectWorkingDirectory)",
             "media": {
               "markdown": "walkthrough/select-directory.md"
@@ -535,6 +637,7 @@
           },
           {
             "id": "connect-kanban",
+            "when": "operator.connectionMode == 'local'",
             "title": "Connect Kanban Provider",
             "description": "Connect to Jira Cloud or Linear.\n\n[Configure Now](command:operator.startKanbanOnboarding)",
             "media": {
@@ -545,7 +648,19 @@
             ]
           },
           {
+            "id": "choose-workflow",
+            "title": "Choose a Workflow",
+            "description": "Browse issue types and their steps.\n\n[Browse workflows](command:operator.openIssueTypes)",
+            "media": {
+              "markdown": "walkthrough/choose-workflow.md"
+            },
+            "completionEvents": [
+              "onCommand:operator.openIssueTypes"
+            ]
+          },
+          {
             "id": "install-llm-tool",
+            "when": "operator.connectionMode == 'local'",
             "title": "Detect LLM Tools",
             "description": "Install a [Supported Coding Agent](https://operator.untra.io/getting-started/agents/), such as **Claude Code**.\n\n[Detect Tools](command:operator.detectLlmTools)",
             "media": {
@@ -563,63 +678,63 @@
         "description": "LM Studio model-provider icon",
         "default": {
           "fontPath": "images/icons/dist/operator-icons.woff",
-          "fontCharacter": "\\F10B"
+          "fontCharacter": "\\F10D"
         }
       },
       "operator-atlassian": {
         "description": "Atlassian (Jira) provider icon",
         "default": {
           "fontPath": "images/icons/dist/operator-icons.woff",
-          "fontCharacter": "\\F117"
+          "fontCharacter": "\\F11B"
         }
       },
       "operator-linear": {
         "description": "Linear provider icon",
         "default": {
           "fontPath": "images/icons/dist/operator-icons.woff",
-          "fontCharacter": "\\F10C"
+          "fontCharacter": "\\F10E"
         }
       },
       "operator-claude": {
         "description": "Claude LLM tool icon",
         "default": {
           "fontPath": "images/icons/dist/operator-icons.woff",
-          "fontCharacter": "\\F116"
+          "fontCharacter": "\\F119"
         }
       },
       "operator-codex": {
         "description": "Codex LLM tool icon",
         "default": {
           "fontPath": "images/icons/dist/operator-icons.woff",
-          "fontCharacter": "\\F113"
+          "fontCharacter": "\\F116"
         }
       },
       "operator-gemini": {
         "description": "Gemini LLM tool icon",
         "default": {
           "fontPath": "images/icons/dist/operator-icons.woff",
-          "fontCharacter": "\\F111"
+          "fontCharacter": "\\F114"
         }
       },
       "operator-google": {
         "description": "Google (Gemini API) model-server icon",
         "default": {
           "fontPath": "images/icons/dist/operator-icons.woff",
-          "fontCharacter": "\\F10D"
+          "fontCharacter": "\\F110"
         }
       },
       "operator-anthropic": {
         "description": "Anthropic (Claude API) model-server icon",
         "default": {
           "fontPath": "images/icons/dist/operator-icons.woff",
-          "fontCharacter": "\\F118"
+          "fontCharacter": "\\F11C"
         }
       },
       "operator-ollama": {
         "description": "Ollama model-provider icon",
         "default": {
           "fontPath": "images/icons/dist/operator-icons.woff",
-          "fontCharacter": "\\F109"
+          "fontCharacter": "\\F10A"
         }
       },
       "operator-openrouter": {
@@ -633,14 +748,14 @@
         "description": "GitHub provider icon",
         "default": {
           "fontPath": "images/icons/dist/operator-icons.woff",
-          "fontCharacter": "\\F10F"
+          "fontCharacter": "\\F112"
         }
       },
       "operator-gitlab": {
         "description": "GitLab provider icon",
         "default": {
           "fontPath": "images/icons/dist/operator-icons.woff",
-          "fontCharacter": "\\F10E"
+          "fontCharacter": "\\F111"
         }
       },
       "operator-tmux": {
@@ -654,7 +769,7 @@
         "description": "cmux session wrapper icon",
         "default": {
           "fontPath": "images/icons/dist/operator-icons.woff",
-          "fontCharacter": "\\F115"
+          "fontCharacter": "\\F118"
         }
       },
       "operator-zellij": {
@@ -670,17 +785,105 @@
           "fontPath": "images/icons/dist/operator-icons.woff",
           "fontCharacter": "\\F105"
         }
+      },
+      "operator-xai": {
+        "description": "xai provider icon",
+        "default": {
+          "fontPath": "images/icons/dist/operator-icons.woff",
+          "fontCharacter": "\\F103"
+        }
+      },
+      "operator-gitea": {
+        "description": "gitea provider icon",
+        "default": {
+          "fontPath": "images/icons/dist/operator-icons.woff",
+          "fontCharacter": "\\F113"
+        }
+      },
+      "operator-forgejo": {
+        "description": "forgejo provider icon",
+        "default": {
+          "fontPath": "images/icons/dist/operator-icons.woff",
+          "fontCharacter": "\\F115"
+        }
+      },
+      "operator-openapi": {
+        "description": "OpenAPI connection icon",
+        "default": {
+          "fontPath": "images/icons/dist/operator-icons.woff",
+          "fontCharacter": "\\F109"
+        }
+      },
+      "operator-mcp": {
+        "description": "Model Context Protocol connection icon",
+        "default": {
+          "fontPath": "images/icons/dist/operator-icons.woff",
+          "fontCharacter": "\\F10C"
+        }
+      },
+      "operator-webhook": {
+        "description": "Webhook connection icon",
+        "default": {
+          "fontPath": "images/icons/dist/operator-icons.woff",
+          "fontCharacter": "\\F104"
+        }
+      },
+      "operator-zedindustries": {
+        "description": "zedindustries icon",
+        "default": {
+          "fontPath": "images/icons/dist/operator-icons.woff",
+          "fontCharacter": "\\F102"
+        }
+      },
+      "operator-operator": {
+        "description": "operator icon",
+        "default": {
+          "fontPath": "images/icons/dist/operator-icons.woff",
+          "fontCharacter": "\\F107"
+        }
+      },
+      "operator-notification": {
+        "description": "notification icon",
+        "default": {
+          "fontPath": "images/icons/dist/operator-icons.woff",
+          "fontCharacter": "\\F10B"
+        }
+      },
+      "operator-keycloak": {
+        "description": "keycloak icon",
+        "default": {
+          "fontPath": "images/icons/dist/operator-icons.woff",
+          "fontCharacter": "\\F10F"
+        }
+      },
+      "operator-coder": {
+        "description": "coder icon",
+        "default": {
+          "fontPath": "images/icons/dist/operator-icons.woff",
+          "fontCharacter": "\\F117"
+        }
+      },
+      "operator-authentik": {
+        "description": "authentik icon",
+        "default": {
+          "fontPath": "images/icons/dist/operator-icons.woff",
+          "fontCharacter": "\\F11A"
+        }
       }
     },
     "viewsWelcome": [
       {
         "view": "operator-campaigns",
-        "contents": "Campaigns come from the Operator server this window is attached to.\n[Choose Connection](command:operator.chooseConnection)"
+        "contents": "No campaigns in this configuration."
+      },
+      {
+        "view": "operator-queue",
+        "contents": "[Create Ticket](command:operator.createTicket)\n[Create Workflow](command:operator.createWorkflow)"
       }
     ]
   },
   "scripts": {
-    "vscode:prepublish": "npm run generate:icons && npm run compile && npm run compile:webview",
+    "vscode:prepublish": "npm run compile && npm run compile:webview",
     "copy-types": "node scripts/copy-types.js",
     "compile": "npm run copy-types && tsc -p ./",
     "compile:webview": "webpack --config webpack.webview.config.js --mode production",
@@ -690,16 +893,20 @@
     "lint": "oxlint --type-aware src test webview-ui",
     "fmt": "oxfmt --write \"src/**/*.ts\" \"test/**/*.ts\" \"webview-ui/**/*.{ts,tsx}\" \"scripts/**/*.js\"",
     "fmt:check": "oxfmt --check \"src/**/*.ts\" \"test/**/*.ts\" \"webview-ui/**/*.{ts,tsx}\" \"scripts/**/*.js\"",
-    "test": "vscode-test",
+    "test": "node out/test/runTest.js --cli",
+    "test:e2e": "tsc -p test/e2e && node out/test/e2e/run.js",
     "test:coverage": "node out/test/runTest.js",
     "package": "vsce package",
     "publish": "vsce publish",
     "publish:ovsx": "ovsx publish",
-    "generate:icons": "fantasticon"
+    "generate:icons": "node scripts/icons.js",
+    "check:icons": "node scripts/icons.js --check",
+    "precompile": "npm run check:icons",
+    "precompile:webview": "npm run check:icons"
   },
   "dependencies": {
-    "react": "^19.2.0",
-    "react-dom": "^19.2.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "smol-toml": "^1.7.1"
   },
   "devDependencies": {
@@ -708,31 +915,31 @@
     "@testing-library/react": "^16.3.3",
     "@types/mocha": "^10.0.10",
     "@types/node": "26.x",
-    "@types/react": "^19.2.0",
-    "@types/react-dom": "^19.2.0",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
     "@types/sinon": "^22.0.0",
-    "@types/vscode": "^1.120.0",
+    "@types/vscode": "~1.140.0",
     "@vscode/test-cli": "^0.0.15",
     "@vscode/test-electron": "^3.1.0",
-    "@vscode/vsce": "^3.9.2",
+    "@vscode/vsce": "^4.1.1",
     "c8": "^12.0.0",
-    "css-loader": "^7.1.4",
+    "css-loader": "^7.1.5",
     "fantasticon": "^4.1.0",
     "glob": "^13.0.6",
     "happy-dom": "^21.0.4",
     "mocha": "^12.0.2",
     "nyc": "^18.0.0",
-    "ovsx": "^1.0.2",
+    "ovsx": "^1.4.0",
     "oxfmt": "0.79.0",
-    "oxlint": "1.81.0",
-    "oxlint-tsgolint": "7.0.2001",
+    "oxlint": "1.94.0",
+    "oxlint-tsgolint": "7.0.2008",
     "sinon": "^22.1.0",
     "source-map-support": "^0.5.21",
     "style-loader": "^4.0.0",
     "ts-loader": "^9.6.2",
     "typescript": "^6.0.3",
-    "webpack": "^5.109.1",
-    "webpack-cli": "^7.2.1"
+    "webpack": "^5.113.0",
+    "webpack-cli": "^7.3.1"
   },
   "pnpm": {
     "overrides": {

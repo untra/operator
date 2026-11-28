@@ -18,6 +18,48 @@ pub struct Operation {
 
 pub const OPERATIONS: &[Operation] = &[
     Operation {
+        method: "PUT",
+        path: "/api/v1/workflows/boards/mapping",
+        capability: "kanban:update",
+        boundary: Boundary::Instance,
+    },
+    Operation {
+        method: "GET",
+        path: "/api/v1/workflows/boards",
+        capability: "tickets:read",
+        boundary: Boundary::Project,
+    },
+    Operation {
+        method: "POST",
+        path: "/api/v1/workflows/boards/records",
+        capability: "tickets:read",
+        boundary: Boundary::Project,
+    },
+    Operation {
+        method: "POST",
+        path: "/api/v1/workflows/records",
+        capability: "issuetypes:read",
+        boundary: Boundary::Instance,
+    },
+    Operation {
+        method: "POST",
+        path: "/api/v1/workflows/sample",
+        capability: "issuetypes:read",
+        boundary: Boundary::Instance,
+    },
+    Operation {
+        method: "GET",
+        path: "/api/v1/workflows/recipes",
+        capability: "issuetypes:read",
+        boundary: Boundary::Instance,
+    },
+    Operation {
+        method: "PUT",
+        path: "/api/v1/workflows/recipes/{name}",
+        capability: "issuetypes:create",
+        boundary: Boundary::Instance,
+    },
+    Operation {
         method: "GET",
         path: "/api/v1/license",
         capability: "license:read",
@@ -348,6 +390,18 @@ pub const OPERATIONS: &[Operation] = &[
         boundary: Boundary::Project,
     },
     Operation {
+        method: "POST",
+        path: "/api/v1/agents/{agent_id}/connect/attach",
+        capability: "agents:focus",
+        boundary: Boundary::Project,
+    },
+    Operation {
+        method: "POST",
+        path: "/api/v1/agents/{agent_id}/connect/redeem",
+        capability: "agents:focus",
+        boundary: Boundary::Project,
+    },
+    Operation {
         method: "GET",
         path: "/api/v1/projects",
         capability: "projects:read",
@@ -482,6 +536,12 @@ pub const OPERATIONS: &[Operation] = &[
     Operation {
         method: "GET",
         path: "/api/v1/git/providers",
+        capability: "git:read",
+        boundary: Boundary::Instance,
+    },
+    Operation {
+        method: "GET",
+        path: "/api/v1/git/config",
         capability: "git:read",
         boundary: Boundary::Instance,
     },
@@ -733,7 +793,8 @@ pub fn capability_descriptions() -> Vec<CapabilityDescription> {
 }
 
 pub fn browser_identity_route(path: &str) -> bool {
-    path.starts_with("/api/v1/auth/keys")
+    path == "/api/v1/auth/device/approve"
+        || path.starts_with("/api/v1/auth/keys")
         || path.starts_with("/api/v1/auth/users")
         || path.starts_with("/api/v1/auth/oidc/connections")
 }
@@ -757,7 +818,7 @@ pub fn authorize(authority: &UserAuthority, method: &str, path: &str) -> Result<
             return Ok(());
         }
         if path == "/api/v1/auth/device/approve" {
-            return Err(denied());
+            return Ok(());
         }
         return if authority.user.administrator {
             Ok(())

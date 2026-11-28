@@ -7,7 +7,7 @@ import type { SectionId, SectionHealth } from "../generated";
 export interface SectionContext {
   extensionContext: vscode.ExtensionContext;
   ticketsDir: string | undefined;
-  readConfigToml: () => Promise<Record<string, unknown>>;
+  readConfigToml: () => Promise<Record<string, unknown> | undefined>;
   /** True when working dir is set AND config.toml exists. Set after checks complete. */
   configReady: boolean;
   /** True when API or webhook is connected. Set after checks complete. */
@@ -22,6 +22,7 @@ export interface SectionContext {
   webhookServer?: {
     isRunning: () => boolean;
     getPort: () => number;
+    getRegistrationPath?: () => string | null;
   };
 }
 
@@ -54,13 +55,16 @@ export interface WebhookStatus {
  * Operator REST API connection status
  */
 export interface ApiStatus {
+  subject?: string;
+  reachable?: boolean;
+  failedCheck?: string;
   connected: boolean;
   version?: string;
   port?: number;
   url?: string;
   directoryName?: string;
   /** `auth`: the daemon answered but rejected every credential the extension holds. */
-  mismatch?: { kind: "version" | "project" | "auth"; detail: string };
+  mismatch?: { kind: "version" | "project" | "auth" | "forbidden"; detail: string };
 }
 
 /** Internal state for the Configuration section */
@@ -113,14 +117,4 @@ export interface LlmState {
   toolDetails: LlmToolInfo[];
   defaultTool?: string;
   defaultModel?: string;
-}
-
-/** Internal state for the Git section */
-export interface GitState {
-  configured: boolean;
-  provider?: string;
-  githubEnabled?: boolean;
-  tokenSet?: boolean;
-  branchFormat?: string;
-  useWorktrees?: boolean;
 }

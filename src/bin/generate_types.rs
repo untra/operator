@@ -31,10 +31,10 @@ use operator::api::providers::kanban::{
 };
 use operator::config::{
     AcpConfig, AgentProfile, AgentsConfig, ApiConfig, CmuxPlacementPolicy, CoderConfig,
-    CollectionPreset, Config, Delegator, DelegatorLaunchConfig, DetectedTool, DockerConfig,
-    EgressConfig, ExternalMcpServer, ForgejoConfig, GitConfig, GitHubConfig, GitLabConfig,
-    GiteaConfig, JudgeConfig, KanbanConfig, LaunchConfig, LlmProvider, LlmToolsConfig,
-    LoggingConfig, McpConfig, ModelServer, NativeLlmConfig, NotificationsConfig,
+    CollectionPreset, Config, Delegator, DelegatorLaunchConfig, DeploymentMode, DetectedTool,
+    DockerConfig, EgressConfig, ExternalMcpServer, ForgejoConfig, GitConfig, GitHubConfig,
+    GitLabConfig, GiteaConfig, JudgeConfig, KanbanConfig, LaunchConfig, LlmProvider,
+    LlmToolsConfig, LoggingConfig, McpConfig, ModelServer, NativeLlmConfig, NotificationsConfig,
     OsNotificationConfig, OtlpCompression, OtlpProtocol, PanelNamesConfig, PathsConfig,
     QueueConfig, RelayConfig, RemoteAgentRef, RemoteHost, RestApiConfig, SessionWrapperType,
     SessionsCmuxConfig, SessionsConfig, SessionsTmuxConfig, SessionsVSCodeConfig,
@@ -75,6 +75,8 @@ const HEADER: &str = r"// ======================================================
 // =============================================================================
 
 ";
+
+const EXTENSION_AGENT_DEFAULTS: &str = "vscode-extension/webview-ui/types/agent-defaults.json";
 
 fn main() {
     let args: Vec<String> = env::args().collect();
@@ -133,6 +135,7 @@ fn generate_typescript() -> String {
         DockerConfig::decl(&cfg),
         YoloConfig::decl(&cfg),
         TmuxConfig::decl(&cfg),
+        DeploymentMode::decl(&cfg),
         RestApiConfig::decl(&cfg),
         EgressConfig::decl(&cfg),
         LlmToolsConfig::decl(&cfg),
@@ -231,6 +234,13 @@ fn generate_typescript() -> String {
         operator::campaigns::model::CampaignWorkspace::decl(&cfg),
         operator::campaigns::runner::BlockReason::decl(&cfg),
         operator::services::campaign_runner::TickReport::decl(&cfg),
+        operator::campaigns::recipe::LabelPolicy::decl(&cfg),
+        operator::campaigns::recipe::RecipeStage::decl(&cfg),
+        operator::campaigns::recipe::GroupReview::decl(&cfg),
+        operator::campaigns::recipe::WorkflowRecipe::decl(&cfg),
+        operator::campaigns::recipe::WorkflowDataset::decl(&cfg),
+        operator::campaigns::board::BoardScope::decl(&cfg),
+        operator::campaigns::board::BoardSelection::decl(&cfg),
         operator::campaigns::batch::BatchItem::decl(&cfg),
         operator::campaigns::batch::BatchRequest::decl(&cfg),
         operator::campaigns::batch::PlannedTicket::decl(&cfg),
@@ -344,10 +354,18 @@ fn generate_json_schema<T: schemars::JsonSchema>(name: &str) -> String {
     json
 }
 
+fn extension_agent_defaults() -> String {
+    serde_json::to_string_pretty(&Config::default().agents).expect("serialize agent defaults")
+        + "\n"
+}
+
 fn write_files(ts_content: &str, config_schema: &str, state_schema: &str, jira_api_schema: &str) {
     // Create directories
     fs::create_dir_all("shared").expect("Failed to create shared/ directory");
     fs::create_dir_all("docs/schemas").expect("Failed to create docs/schemas/ directory");
+
+    fs::write(EXTENSION_AGENT_DEFAULTS, extension_agent_defaults())
+        .expect("write extension agent defaults");
 
     // Write TypeScript
     let ts_path = Path::new("shared/types.ts");
@@ -380,6 +398,11 @@ fn write_files(ts_content: &str, config_schema: &str, state_schema: &str, jira_a
 
 fn check_files(ts_content: &str, config_schema: &str, state_schema: &str, jira_api_schema: &str) {
     let mut outdated = Vec::new();
+    if fs::read_to_string(EXTENSION_AGENT_DEFAULTS).unwrap_or_default()
+        != extension_agent_defaults()
+    {
+        outdated.push(EXTENSION_AGENT_DEFAULTS);
+    }
 
     // Check TypeScript
     let ts_path = Path::new("shared/types.ts");

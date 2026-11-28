@@ -10,7 +10,6 @@
  */
 
 import * as vscode from "vscode";
-import * as path from "node:path";
 import * as os from "node:os";
 import { TerminalManager } from "./terminal-manager";
 import { WebhookServer } from "./webhook-server";
@@ -20,17 +19,30 @@ import { StatusTreeProvider, StatusItem } from "./status-provider";
 import { LaunchManager } from "./launch-manager";
 import { IssueTypeService } from "./issuetype-service";
 import type { TicketInfo } from "./types";
-import { OperatorApiClient, discoverApiUrl, discoverLocalApiUrl } from "./api-client";
-import { AuthRequiredError } from "./auth/errors";
 import {
-  CONNECTION_CHOSEN_STATE,
-  CONNECTION_MODE_LOCAL,
+  OperatorApiClient,
+  discoverApiUrl,
+  discoverLocalApiUrl,
+  localProfileId,
+} from "./api-client";
+import { assessConnection } from "./connection-assessment";
+import {
+  APPROVED_WORKSPACE_ORIGIN,
+  CHOOSE_CONNECTION_COMMAND,
+  WORKSPACE_CONNECTION,
+  type WorkspaceChoice,
   DOWNLOADS_PAGE,
-  readConnectionSettings,
-  shouldStartWebhook,
-  startupAction,
-  usingRemoteServer,
+  PICK_LOCAL,
+  PICK_REMOTE,
+  currentConnection,
+  normalizeFailureMessage,
+  normalizeRemoteOrigin,
+  resetConnection,
+  resolveConnection,
+  setConnectionOrigin,
+  setConnectionAssessment,
 } from "./connection";
+import { SerialQueue } from "./serial-queue";
 import {
   focusMissAction,
   guardRemoteCommand,
@@ -47,11 +59,10 @@ import {
 import {
   OperatorCredentials,
   clearCredentialProvider,
-  isLoopbackUrl,
   setCredentialProvider,
 } from "./auth/credentials";
 import { TokenStore } from "./auth/token-store";
-import { signIn, signOut } from "./auth/sign-in";
+import { pendingApproval, signIn, signOut } from "./auth/sign-in";
 import { showLaunchOptionsDialog, showTicketPicker } from "./launch-dialog";
 import { parseTicketMetadata, getCurrentSessionId } from "./ticket-parser";
 import {
@@ -72,9 +83,17 @@ import {
   updateWalkthroughContext,
   initializeTicketsDirectory,
 } from "./walkthrough";
-import { startGitOnboarding, onboardGitHub, onboardGitLab } from "./git-onboarding";
+import { startGitOnboarding } from "./git-onboarding";
 import { ConfigPanel } from "./config-panel";
-import { openOperatorUi } from "./open-operator-ui";
+import { createTicketsFromSelection } from "./workflow-import";
+import {
+  WorkflowItem,
+  showWorkflowActions,
+  runWorkflowAction,
+  workflowActionItems,
+  type WorkflowIdentity,
+} from "./workflow-actions";
+import { openApiSpec, openOperatorUi } from "./open-operator-ui";
 import { CampaignTreeProvider, type CampaignNode } from "./campaign-provider";
 import { routeOperatorUri } from "./uri-handler";
 import {
@@ -84,7 +103,13 @@ import {
   type CampaignCommandContext,
 } from "./campaign-commands";
 import { connectMcpServer } from "./mcp-connect";
-import { configFileExists } from "./config-paths";
+import {
+  getResolvedConfigPath,
+  resolveTicketsDirectory,
+  workspaceConfigTickets,
+  resolveWorkingDirectory,
+  configFileExists,
+} from "./config-paths";
 import { findParentTicketsDir, findTicketsDir, findOperatorServerDir } from "./tickets-dir";
 import { addJiraProject, addLinearTeam } from "./kanban-onboarding";
 
@@ -108,6 +133,8 @@ interface CommandContext {
   outputChannel: vscode.OutputChannel;
   /** The Operator server this window is attached to (probe-first activation) */
   attachedServer?: { url: string; version?: string };
+  reconnect: () => Promise<void>;
+  listenerQueue: SerialQueue;
   getCurrentTicketsDir: () => string | undefined;
   setCurrentTicketsDir: (dir: string | undefined) => void;
   refreshAllProviders: () => Promise<void>;
@@ -216,7 +243,7 @@ async function launchTicketFromEditorCommand(ctx: CommandContext): Promise<void>
   const apiClient = new OperatorApiClient(await discoverApiUrl(ctx.getCurrentTicketsDir()));
 
   try {
-    await apiClient.health();
+    await apiClient.currentSession();
   } catch {
     void vscode.window.showErrorMessage("Operator API not running. Start operator first.");
     return;
@@ -226,7 +253,7 @@ async function launchTicketFromEditorCommand(ctx: CommandContext): Promise<void>
     const response = await apiClient.launchTicket(metadata.id, {
       delegator: null,
       provider: null,
-      wrapper: launchWrapper(usingRemoteServer(connectionSettings())),
+      wrapper: launchWrapper(currentConnection().selection.kind === "hosted"),
       model: "sonnet",
       model_server: null,
       yolo_mode: false,
@@ -284,7 +311,7 @@ async function launchTicketFromEditorWithOptionsCommand(ctx: CommandContext): Pr
   const apiClient = new OperatorApiClient(await discoverApiUrl(ctx.getCurrentTicketsDir()));
 
   try {
-    await apiClient.health();
+    await apiClient.currentSession();
   } catch {
     void vscode.window.showErrorMessage("Operator API not running. Start operator first.");
     return;
@@ -294,7 +321,7 @@ async function launchTicketFromEditorWithOptionsCommand(ctx: CommandContext): Pr
     const response = await apiClient.launchTicket(metadata.id, {
       delegator: options.delegator ?? null,
       provider: null,
-      wrapper: launchWrapper(usingRemoteServer(connectionSettings())),
+      wrapper: launchWrapper(currentConnection().selection.kind === "hosted"),
       model: options.model,
       model_server: null,
       yolo_mode: options.yoloMode,
@@ -320,7 +347,7 @@ async function focusTicketTerminal(
     ctx.terminalManager.focus(terminalName);
     return;
   }
-  if (focusMissAction(usingRemoteServer(connectionSettings())) === "open-queue") {
+  if (focusMissAction(currentConnection().selection.kind === "hosted") === "open-queue") {
     await openOperatorUi(ctx.getCurrentTicketsDir(), "queue");
     return;
   }
@@ -332,7 +359,7 @@ async function focusTicketTerminal(
 }
 
 function openTicketFile(filePath: string, ticketId?: string): void {
-  const action = ticketOpenAction(usingRemoteServer(connectionSettings()), ticketId);
+  const action = ticketOpenAction(currentConnection().selection.kind === "hosted", ticketId);
   if (action === "ui" && ticketId) {
     void openOperatorUi(currentTicketsDir, "tickets", ticketId);
     return;
@@ -348,7 +375,7 @@ function openTicketFile(filePath: string, ticketId?: string): void {
 
 /** Open a ticket by id, asking the Operator server where its file lives. */
 async function openTicketById(ticketId: string): Promise<void> {
-  if (ticketOpenAction(usingRemoteServer(connectionSettings()), ticketId) === "ui") {
+  if (ticketOpenAction(currentConnection().selection.kind === "hosted", ticketId) === "ui") {
     await openOperatorUi(currentTicketsDir, "tickets", ticketId);
     return;
   }
@@ -369,8 +396,19 @@ async function startWebhookServer(ctx: CommandContext): Promise<void> {
   if (await guardRemoteCommand("operator.startWebhookServer", ctx.getCurrentTicketsDir())) {
     return;
   }
+  const { signal, selection } = currentConnection();
+  await ctx.listenerQueue.run(async () => {
+    if (!signal.aborted && selection.kind === "local") {
+      await startLocalWebhookServer(ctx, signal);
+    }
+  });
+  if (!signal.aborted && ctx.webhookServer.isRunning()) {
+    await ctx.statusProvider.refresh();
+  }
+}
 
-  const hasConfig = await configFileExists();
+async function startLocalWebhookServer(ctx: CommandContext, signal: AbortSignal): Promise<void> {
+  const hasConfig = await configFileExists(ctx.getCurrentTicketsDir());
   if (!hasConfig) {
     showConfigMissingNotification();
     return;
@@ -378,19 +416,24 @@ async function startWebhookServer(ctx: CommandContext): Promise<void> {
 
   if (ctx.webhookServer.isRunning()) {
     const ticketsDir = await findTicketsDir();
-    if (ticketsDir) {
+    if (ticketsDir && !signal.aborted) {
       await ctx.webhookServer.ensureSessionFile(ticketsDir);
     }
     void vscode.window.showInformationMessage(
       `Webhook connected on port ${ctx.webhookServer.getPort()}`,
     );
-    await ctx.refreshAllProviders();
     return;
   }
 
   try {
     const ticketsDir = await findTicketsDir();
+    if (signal.aborted) {
+      return;
+    }
     await ctx.webhookServer.start(ticketsDir);
+    if (signal.aborted) {
+      return;
+    }
 
     const port = ctx.webhookServer.getPort();
     const configuredPort = ctx.webhookServer.getConfiguredPort();
@@ -404,7 +447,6 @@ async function startWebhookServer(ctx: CommandContext): Promise<void> {
     }
 
     updateStatusBar(ctx);
-    await ctx.refreshAllProviders();
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Unknown error";
     void vscode.window.showErrorMessage(`Failed to start webhook server: ${msg}`);
@@ -432,6 +474,12 @@ function showStatus(ctx: CommandContext): void {
 }
 
 function updateStatusBar(ctx: CommandContext): void {
+  if (currentConnection().selection.kind === "undecided") {
+    ctx.statusBarItem.hide();
+    ctx.createBarItem.hide();
+    return;
+  }
+  ctx.createBarItem.show();
   // Two distinct facts: which Operator server this window is attached to,
   // and whether the extension's own webhook listener is up.
   const webhook = ctx.webhookServer.isRunning()
@@ -448,8 +496,16 @@ function updateStatusBar(ctx: CommandContext): void {
       `at ${ctx.attachedServer.url} · ${webhook}`;
     ctx.statusBarItem.backgroundColor = undefined;
   } else {
-    ctx.statusBarItem.text = "$(server) Operator (no server)";
-    ctx.statusBarItem.tooltip = `No Operator server reachable. Set operator.apiUrl or start one. · ${webhook}`;
+    const { selection } = currentConnection();
+    ctx.statusBarItem.text =
+      selection.kind === "hosted"
+        ? `$(server) Operator: ${new URL(selection.origin).host}`
+        : "$(server) Operator";
+    ctx.statusBarItem.tooltip =
+      selection.kind === "hosted"
+        ? `Operator at ${selection.origin} is disconnected. Choose Connection to change servers.`
+        : "Choose an Operator connection or open local setup.";
+
     ctx.statusBarItem.backgroundColor = new vscode.ThemeColor("statusBarItem.warningBackground");
   }
   ctx.statusBarItem.show();
@@ -460,10 +516,10 @@ function updateStatusBar(ctx: CommandContext): void {
 // ---------------------------------------------------------------------------
 
 async function pauseQueueCommand(ctx: CommandContext): Promise<void> {
-  const apiClient = new OperatorApiClient();
+  const apiClient = new OperatorApiClient(currentConnection().origin);
 
   try {
-    await apiClient.health();
+    await apiClient.currentSession();
   } catch {
     void vscode.window.showErrorMessage("Operator API not running. Start operator first.");
     return;
@@ -480,10 +536,10 @@ async function pauseQueueCommand(ctx: CommandContext): Promise<void> {
 }
 
 async function resumeQueueCommand(ctx: CommandContext): Promise<void> {
-  const apiClient = new OperatorApiClient();
+  const apiClient = new OperatorApiClient(currentConnection().origin);
 
   try {
-    await apiClient.health();
+    await apiClient.currentSession();
   } catch {
     void vscode.window.showErrorMessage("Operator API not running. Start operator first.");
     return;
@@ -533,10 +589,10 @@ async function showAwaitingAgentPicker(apiClient: OperatorApiClient): Promise<st
 }
 
 async function approveReviewCommand(ctx: CommandContext, agentId: string): Promise<void> {
-  const apiClient = new OperatorApiClient();
+  const apiClient = new OperatorApiClient(currentConnection().origin);
   let selectedAgentId: string | undefined = agentId;
   try {
-    await apiClient.health();
+    await apiClient.currentSession();
   } catch {
     void vscode.window.showErrorMessage("Operator API not running. Start operator first.");
     return;
@@ -560,10 +616,10 @@ async function approveReviewCommand(ctx: CommandContext, agentId: string): Promi
 }
 
 async function rejectReviewCommand(ctx: CommandContext, agentId: string): Promise<void> {
-  const apiClient = new OperatorApiClient();
+  const apiClient = new OperatorApiClient(currentConnection().origin);
   let selectedAgentId: string | undefined = agentId;
   try {
-    await apiClient.health();
+    await apiClient.currentSession();
   } catch {
     void vscode.window.showErrorMessage("Operator API not running. Start operator first.");
     return;
@@ -606,10 +662,10 @@ async function rejectReviewCommand(ctx: CommandContext, agentId: string): Promis
 // ---------------------------------------------------------------------------
 
 async function syncKanbanCommand(ctx: CommandContext): Promise<void> {
-  const apiClient = new OperatorApiClient();
+  const apiClient = new OperatorApiClient(currentConnection().origin);
 
   try {
-    await apiClient.health();
+    await apiClient.currentSession();
   } catch {
     void vscode.window.showErrorMessage("Operator API not running. Start operator first.");
     return;
@@ -639,10 +695,10 @@ async function syncKanbanCollectionCommand(ctx: CommandContext, item: StatusItem
     return;
   }
 
-  const apiClient = new OperatorApiClient();
+  const apiClient = new OperatorApiClient(currentConnection().origin);
 
   try {
-    await apiClient.health();
+    await apiClient.currentSession();
   } catch {
     void vscode.window.showErrorMessage("Operator API not running. Start operator first.");
     return;
@@ -697,7 +753,12 @@ function showConfigMissingNotification(): void {
 }
 
 async function updateOperatorContext(ctx: CommandContext): Promise<void> {
-  const operatorAvailable = await isOperatorAvailable(ctx.extensionContext);
+  const { selection, signal } = currentConnection();
+  const operatorAvailable =
+    selection.kind === "local" && (await isOperatorAvailable(ctx.extensionContext));
+  if (signal.aborted) {
+    return;
+  }
   await vscode.commands.executeCommand(
     "setContext",
     "operator.operatorAvailable",
@@ -719,7 +780,7 @@ async function runSetupCommand(ctx: CommandContext): Promise<void> {
     return;
   }
 
-  const workingDir = ctx.extensionContext.globalState.get<string>("operator.workingDirectory");
+  const workingDir = resolveWorkingDirectory();
   if (!workingDir) {
     await vscode.commands.executeCommand("operator.selectWorkingDirectory");
     return;
@@ -736,92 +797,42 @@ async function runSetupCommand(ctx: CommandContext): Promise<void> {
   }
 
   const operatorPath = await getOperatorPath(ctx.extensionContext);
-  const success = await initializeTicketsDirectory(workingDir, operatorPath ?? undefined);
+  const success = await initializeTicketsDirectory(
+    workingDir,
+    operatorPath ?? undefined,
+    resolveTicketsDirectory(),
+  );
 
   if (success) {
-    const ticketsDir = path.join(workingDir, ".tickets");
-    ctx.setCurrentTicketsDir(ticketsDir);
-    await ctx.setTicketsDir(ticketsDir);
-
-    const watcher = vscode.workspace.createFileSystemWatcher(
-      new vscode.RelativePattern(ticketsDir, "**/*.md"),
-    );
-    watcher.onDidChange(() => {
-      void ctx.refreshAllProviders();
-    });
-    watcher.onDidCreate(() => {
-      void ctx.refreshAllProviders();
-    });
-    watcher.onDidDelete(() => {
-      void ctx.refreshAllProviders();
-    });
-    ctx.extensionContext.subscriptions.push(watcher);
-
-    await updateOperatorContext(ctx);
+    await ctx.reconnect();
     void vscode.window.showInformationMessage("Operator setup completed successfully.");
   } else {
     void vscode.window.showErrorMessage("Failed to run operator setup.");
   }
 }
 
-function connectionSettings() {
-  return readConnectionSettings(vscode.workspace.getConfiguration("operator"));
-}
-
-async function chooseConnection(
-  ctx: CommandContext,
-  credentials: OperatorCredentials,
-  tokenStore: TokenStore,
-): Promise<void> {
+function readConnectionInputs(context: vscode.ExtensionContext) {
   const config = vscode.workspace.getConfiguration("operator");
-  await runConnectionPicker({
-    currentRemoteUrl: () => connectionSettings().explicitApiUrl ?? "",
-    discoverLocal: () => discoverLocalApiUrl(ctx.getCurrentTicketsDir()),
-    probe: async (url) => {
-      const client = new OperatorApiClient(url);
-      if (!(await client.isReachable())) {
-        return "down";
-      }
-      try {
-        await client.health();
-        return "ok";
-      } catch (err) {
-        return err instanceof AuthRequiredError ? "auth" : "down";
-      }
-    },
-    saveLocal: async () => {
-      const current = connectionSettings().explicitApiUrl;
-      await config.update(
-        "connectionMode",
-        CONNECTION_MODE_LOCAL,
-        vscode.ConfigurationTarget.Global,
-      );
-      if (current && !isLoopbackUrl(current)) {
-        await config.update("apiUrl", undefined, vscode.ConfigurationTarget.Global);
-      }
-    },
-    saveRemote: async (origin) => {
-      await config.update("connectionMode", "remote", vscode.ConfigurationTarget.Global);
-      await config.update("apiUrl", origin, vscode.ConfigurationTarget.Global);
-    },
-    markChosen: async () => {
-      await ctx.extensionContext.globalState.update(CONNECTION_CHOSEN_STATE, true);
-      await updateWalkthroughContext(ctx.extensionContext);
-      await ctx.refreshAllProviders();
-    },
-    signIn: async (url) => {
-      const outcome = await signIn(url, credentials, tokenStore);
-      if (outcome?.status === "approved") {
-        await ctx.refreshAllProviders();
-      }
-    },
-    runLocal: () => startOperatorServerCommand(ctx),
-  });
+  const folder = vscode.workspace.workspaceFolders?.[0];
+  const folderUrl =
+    folder &&
+    vscode.workspace.getConfiguration("operator", folder.uri).inspect<string>("apiUrl")
+      ?.workspaceFolderValue;
+  const url = config.inspect<string>("apiUrl");
+  return {
+    userMode: config.inspect<string>("connectionMode")?.globalValue,
+    configRoot: !!workspaceConfigTickets(),
+    choice: context.workspaceState.get<WorkspaceChoice>(WORKSPACE_CONNECTION),
+    userUrl: url?.globalValue,
+    suggestion: folderUrl ?? url?.workspaceValue,
+    approvedOrigin: context.workspaceState.get<string>(APPROVED_WORKSPACE_ORIGIN),
+  };
 }
 
-async function downloadOperatorCommand(ctx: CommandContext): Promise<void> {
+async function downloadOperatorCommand(ctx: CommandContext): Promise<boolean> {
+  const { signal } = currentConnection();
   if (await guardRemoteCommand("operator.downloadOperator", ctx.getCurrentTicketsDir())) {
-    return;
+    return false;
   }
 
   const existingPath = await getOperatorPath(ctx.extensionContext);
@@ -836,13 +847,16 @@ async function downloadOperatorCommand(ctx: CommandContext): Promise<void> {
 
     if (choice === "Open Downloads Page") {
       void vscode.env.openExternal(vscode.Uri.parse(DOWNLOADS_PAGE));
-      return;
+      return false;
     }
     if (choice !== "Reinstall/Update") {
-      return;
+      return false;
     }
   }
 
+  if (signal.aborted) {
+    return false;
+  }
   try {
     const downloadedPath = await downloadOperator(ctx.extensionContext);
     const version = await getOperatorVersion(downloadedPath);
@@ -852,7 +866,7 @@ async function downloadOperatorCommand(ctx: CommandContext): Promise<void> {
     );
 
     await updateOperatorContext(ctx);
-    await ctx.refreshAllProviders();
+    return !signal.aborted;
   } catch (error) {
     const msg = error instanceof Error ? error.message : "Unknown error";
 
@@ -866,17 +880,17 @@ async function downloadOperatorCommand(ctx: CommandContext): Promise<void> {
       void vscode.env.openExternal(vscode.Uri.parse(DOWNLOADS_PAGE));
     }
   }
+  return false;
 }
 
-async function startOperatorServerCommand(
-  ctx: CommandContext,
-  promptOnMissingBinary = true,
-): Promise<void> {
-  if (await guardRemoteCommand("operator.startOperatorServer", ctx.getCurrentTicketsDir())) {
+async function startOperatorServerCommand(ctx: CommandContext, automatic = false): Promise<void> {
+  const { selection, signal, origin } = currentConnection();
+  if (selection.kind !== "local") {
+    await guardRemoteCommand("operator.startOperatorServer", ctx.getCurrentTicketsDir());
     return;
   }
 
-  const hasConfig = await configFileExists();
+  const hasConfig = await configFileExists(ctx.getCurrentTicketsDir());
   if (!hasConfig) {
     showConfigMissingNotification();
     return;
@@ -884,20 +898,22 @@ async function startOperatorServerCommand(
 
   const operatorPath = await getOperatorPath(ctx.extensionContext);
 
+  if (signal.aborted) {
+    return;
+  }
   if (!operatorPath) {
-    if (!promptOnMissingBinary) {
-      ctx.outputChannel.appendLine("[Operator] Auto-start skipped: Operator binary not found");
-      return;
-    }
-    const choice = await vscode.window.showErrorMessage(
-      "Operator binary not found",
-      "Download Operator",
-      "Cancel",
-    );
-
-    if (choice === "Download Operator") {
-      await downloadOperatorCommand(ctx);
-    }
+    void vscode.window
+      .showErrorMessage("Operator binary not found", "Download Operator", "Cancel")
+      .then(async (choice) => {
+        if (
+          choice === "Download Operator" &&
+          !signal.aborted &&
+          (await downloadOperatorCommand(ctx))
+        ) {
+          return startOperatorServerCommand(ctx);
+        }
+        return undefined;
+      });
     return;
   }
 
@@ -907,49 +923,56 @@ async function startOperatorServerCommand(
     return;
   }
 
-  const apiClient = new OperatorApiClient();
-  try {
-    const health = await apiClient.health();
-    const localVersion = await getOperatorVersion(operatorPath);
-    if (localVersion && health.version && health.version !== localVersion) {
-      // The port is held by a different operator version - adopting it could
-      // mix incompatible client/server APIs. Warn instead of silently starting.
-      void vscode.window.showWarningMessage(
-        `A different Operator version (v${health.version}) is already running on this port; ` +
-          `this binary is v${localVersion}. Stop the other instance or set a different ` +
-          `port (operator.apiUrl) before starting your own server.`,
-      );
-      return;
-    }
-    void vscode.window.showInformationMessage(
-      health.version
-        ? `Operator is already running (v${health.version})`
-        : "Operator is already running",
-    );
+  const status = await assessConnection(
+    selection,
+    origin,
+    ctx.getCurrentTicketsDir(),
+    ctx.extensionContext,
+  );
+  if (signal.aborted) {
     return;
-  } catch {
-    // Not running, proceed to start
+  }
+  if (status.reachable) {
+    if (status.mismatch) {
+      void vscode.window.showWarningMessage(`Operator ${status.mismatch.detail}.`);
+    } else {
+      void vscode.window.showInformationMessage(`Operator is already running at ${origin}`);
+    }
+    return;
   }
 
+  if (signal.aborted) {
+    return;
+  }
   const terminalName = "Operator API";
 
   if (ctx.terminalManager.exists(terminalName)) {
-    ctx.terminalManager.focus(terminalName);
+    if (!automatic) {
+      ctx.terminalManager.focus(terminalName);
+    }
     return;
   }
 
-  ctx.terminalManager.create({
-    name: terminalName,
-    workingDir: serverDir,
-  });
-
-  ctx.terminalManager.send(terminalName, `"${operatorPath}" api`);
-  ctx.terminalManager.focus(terminalName);
+  const tickets = resolveTicketsDirectory();
+  const args = ["--config", getResolvedConfigPath(), "api"];
+  const port = selection.origin && new URL(selection.origin).port;
+  if (port) {
+    args.push("--port", port);
+  }
+  ctx.terminalManager.create(
+    { name: terminalName, workingDir: serverDir, env: { OPERATOR_PATHS__TICKETS: tickets } },
+    { shellPath: operatorPath, shellArgs: args },
+  );
+  if (!automatic) {
+    ctx.terminalManager.focus(terminalName);
+  }
 
   void vscode.window.showInformationMessage(`Starting Operator API server in ${serverDir}...`);
 
   setTimeout(() => {
-    void ctx.refreshAllProviders();
+    if (!signal.aborted) {
+      void ctx.reconnect();
+    }
   }, 2000);
 }
 
@@ -981,9 +1004,14 @@ async function showCreateMenu(ctx: CommandContext): Promise<void> {
         description: "Create a tool+model pairing for autonomous launches",
       },
       {
-        label: "$(list-tree) New Issue Type",
+        label: "$(list-tree) New workflow",
         detail: "issuetype",
         description: "Define a custom issue type with steps",
+      },
+      {
+        label: "$(checklist) Create tickets",
+        detail: "create-tickets",
+        description: "Plan tickets from a workflow and records",
       },
       {
         label: "$(project) New Managed Project",
@@ -1008,8 +1036,10 @@ async function showCreateMenu(ctx: CommandContext): Promise<void> {
       }
       break;
     case "issuetype":
-      // Issue types are managed in the hosted Operator UI.
-      await openOperatorUi(ctx.getCurrentTicketsDir(), "issuetypes");
+      await vscode.commands.executeCommand("operator.createWorkflow");
+      break;
+    case "create-tickets":
+      await vscode.commands.executeCommand("operator.createTicket");
       break;
     case "project":
       // Projects are browsed/assessed in the hosted Operator UI.
@@ -1044,6 +1074,8 @@ function warn(message: string): void {
   void vscode.window.showWarningMessage(message);
 }
 
+let stopTerminalListener: (() => Promise<void>) | undefined;
+
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
   // Create output channel for logging
   const outputChannel = vscode.window.createOutputChannel("Operator");
@@ -1058,11 +1090,14 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
   // Initialize issue type service (constructor is safe - no network calls)
   const issueTypeService = new IssueTypeService(outputChannel);
-  const statusProvider = new StatusTreeProvider(context);
+  const campaignProvider = new CampaignTreeProvider();
+  const statusProvider = new StatusTreeProvider(context, (premium) => {
+    campaignProvider.setPremium(premium);
+    void vscode.commands.executeCommand("setContext", "operator.premium", premium);
+  });
   const inProgressProvider = new TicketTreeProvider("in-progress", issueTypeService);
   const queueProvider = new TicketTreeProvider("queue", issueTypeService);
   const completedProvider = new TicketTreeProvider("completed", issueTypeService);
-  const campaignProvider = new CampaignTreeProvider();
 
   const statusTreeView = vscode.window.createTreeView("operator-status", {
     treeDataProvider: statusProvider,
@@ -1082,22 +1117,21 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
   const connectDeps: ConnectDeps = {
     state: context.globalState,
-    fetchTerminal: async (agentId) =>
-      new OperatorApiClient(await discoverApiUrl(currentTicketsDir)).connectTerminal(agentId),
+    connection: currentConnection,
+    issue: (agentId) => new OperatorApiClient(currentConnection().origin).issueAttach(agentId),
+    redeem: (agentId, attach) =>
+      new OperatorApiClient(currentConnection().origin).redeemAttach(agentId, attach),
     openTerminal: (terminal) => openAgentTerminal(terminalManager, terminal, warn),
   };
-  void resumePendingConnect(connectDeps);
 
-  // Handle deep-links from the Operator web UI / control plane:
-  //   vscode://untra.operator-terminals/focus-session?name=<terminal>
-  //   vscode://untra.operator-terminals/connect?agent=<id>&authority=<ssh-remote+alias>&path=<dir>
-  // focuses the agent's terminal tab by name. The web UI's launch panel emits this link after launching a ticket
-  // when the operator control wrapper is VS Code, so the user can jump straight to the running agent's terminal.
   context.subscriptions.push(
     vscode.window.registerUriHandler({
       handleUri(uri: vscode.Uri) {
         routeOperatorUri(uri, {
           focusSession: (name) => {
+            if (currentConnection().selection.kind !== "local") {
+              return;
+            }
             if (terminalManager.exists(name)) {
               terminalManager.focus(name);
             } else {
@@ -1134,7 +1168,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   createBarItem.text = "$(add) New";
   createBarItem.tooltip = "Create new delegator, issue type, or project";
   createBarItem.command = "operator.showCreateMenu";
-  createBarItem.show();
   context.subscriptions.push(createBarItem);
 
   // Build shared command context
@@ -1150,6 +1183,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     inProgressProvider,
     completedProvider,
     statusBarItem,
+    reconnect: () => reconcileConnection(false),
+    listenerQueue: new SerialQueue(),
     createBarItem,
     outputChannel,
     getCurrentTicketsDir: () => currentTicketsDir,
@@ -1173,15 +1208,298 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     },
   };
 
+  const transitions = new SerialQueue();
+  let initialized = false;
+  let activeProfileId: string | undefined;
+
+  let watcher: vscode.FileSystemWatcher | undefined;
+  let sessionWatcher: vscode.FileSystemWatcher | undefined;
+
+  function clearAttachedData(): void {
+    ctx.attachedServer = undefined;
+    currentTicketsDir = undefined;
+    credentials.setTicketsDir(undefined);
+    launchManager.setTicketsDir(undefined);
+    issueTypeService.setBaseUrl("");
+    statusProvider.clearConnection();
+    queueProvider.clearConnection();
+    inProgressProvider.clearConnection();
+    completedProvider.clearConnection();
+    campaignProvider.setApiClient(undefined);
+    ConfigPanel.close();
+    watcher?.dispose();
+    watcher = undefined;
+    sessionWatcher?.dispose();
+    sessionWatcher = undefined;
+    updateStatusBar(ctx);
+  }
+
+  let signingIn: AbortSignal | undefined;
+  async function signInToCurrent(): Promise<void> {
+    const { origin, signal } = currentConnection();
+    if (signingIn === signal) {
+      await pendingApproval()?.reopen();
+      return;
+    }
+    signingIn = signal;
+    try {
+      const outcome = await signIn(origin, credentials, tokenStore, signal, () =>
+        statusProvider.redraw(),
+      );
+      if (!signal.aborted && outcome?.status === "approved") {
+        await ctx.reconnect();
+      }
+    } finally {
+      if (signingIn === signal) {
+        signingIn = undefined;
+      }
+    }
+  }
+
+  async function reconcileConnection(allowStartup: boolean): Promise<void> {
+    const inputs = readConnectionInputs(context);
+    const next = resolveConnection(inputs);
+    const previous = currentConnection().selection;
+    const changed = !initialized || JSON.stringify(previous) !== JSON.stringify(next);
+    initialized = true;
+    if (changed) {
+      resetConnection(next);
+      clearAttachedData();
+    }
+    const { signal } = currentConnection();
+    await transitions.run(async () => {
+      if (changed) {
+        await ctx.listenerQueue.run(() => ctx.webhookServer.stop());
+      }
+      if (signal.aborted) {
+        return;
+      }
+      const suggestion = normalizeRemoteOrigin(inputs.suggestion ?? "");
+      if (
+        inputs.approvedOrigin &&
+        (!suggestion.ok || suggestion.origin !== inputs.approvedOrigin)
+      ) {
+        await context.workspaceState.update(APPROVED_WORKSPACE_ORIGIN, undefined);
+      }
+      if (signal.aborted) {
+        return;
+      }
+      if (next.kind === "undecided" || next.kind === "invalid") {
+        await updateOperatorContext(ctx);
+        if (next.kind === "invalid") {
+          void vscode.window
+            .showErrorMessage(normalizeFailureMessage(next.reason), "Open Operator Settings")
+            .then((choice) => {
+              if (choice && !signal.aborted) {
+                return vscode.commands.executeCommand(
+                  "workbench.action.openSettings",
+                  "operator.apiUrl",
+                );
+              }
+              return undefined;
+            });
+        }
+        return;
+      }
+
+      let directoryChanged = false;
+      if (next.kind === "local") {
+        const dir = await findParentTicketsDir();
+        if (signal.aborted) {
+          return;
+        }
+        directoryChanged = dir !== currentTicketsDir;
+        if (changed || directoryChanged) {
+          watcher?.dispose();
+          watcher = undefined;
+          sessionWatcher?.dispose();
+          sessionWatcher = undefined;
+          currentTicketsDir = dir;
+          if (dir) {
+            watcher = vscode.workspace.createFileSystemWatcher(
+              new vscode.RelativePattern(dir, "**/*.md"),
+            );
+            const refresh = () => {
+              if (currentTicketsDir === dir) {
+                void ctx.refreshAllProviders();
+              }
+            };
+            watcher.onDidChange(refresh);
+            watcher.onDidCreate(refresh);
+            watcher.onDidDelete(refresh);
+            sessionWatcher = vscode.workspace.createFileSystemWatcher(
+              new vscode.RelativePattern(dir, "operator/api-session.json"),
+            );
+            const reconnect = () => {
+              if (currentTicketsDir === dir) {
+                void ctx.reconnect();
+              }
+            };
+            sessionWatcher.onDidCreate(reconnect);
+            sessionWatcher.onDidChange(reconnect);
+            sessionWatcher.onDidDelete(reconnect);
+          }
+        }
+      }
+
+      const url =
+        next.kind === "local"
+          ? await discoverLocalApiUrl(currentTicketsDir, next.origin)
+          : next.origin;
+      if (signal.aborted) {
+        return;
+      }
+      const localOriginChanged = !!currentConnection().origin && currentConnection().origin !== url;
+      const profileId = next.kind === "local" ? localProfileId(url) : undefined;
+      const profileChanged = profileId !== activeProfileId;
+      activeProfileId = profileId;
+      const attachmentChanged =
+        localOriginChanged || (!changed && (directoryChanged || profileChanged));
+      if (attachmentChanged) {
+        resetConnection(next);
+        ctx.attachedServer = undefined;
+        ticketApiClients(undefined);
+        issueTypeService.setBaseUrl("");
+        statusProvider.clearConnection();
+        queueProvider.clearConnection();
+        inProgressProvider.clearConnection();
+        completedProvider.clearConnection();
+        ConfigPanel.close();
+        const replacement = currentConnection().signal;
+        await ctx.listenerQueue.run(() => ctx.webhookServer.stop());
+        if (replacement.aborted) {
+          return;
+        }
+      }
+      setConnectionOrigin(url);
+      const active = currentConnection().signal;
+      const attachDirectory = next.kind === "local" && (changed || attachmentChanged);
+      if (attachDirectory) {
+        credentials.setTicketsDir(currentTicketsDir);
+      }
+      const client = new OperatorApiClient(url);
+      const status = await assessConnection(next, url, currentTicketsDir, context);
+      if (active.aborted) {
+        return;
+      }
+      setConnectionAssessment(status);
+      ConfigPanel.updateReachability(status.connected);
+      const authRequired = status.mismatch?.kind === "auth";
+      const reachable = status.reachable === true;
+      ctx.attachedServer = status.connected ? { url, version: status.version } : undefined;
+
+      ticketApiClients(ctx.attachedServer ? client : undefined);
+      issueTypeService.setBaseUrl(ctx.attachedServer ? url : "");
+      if (attachDirectory) {
+        await ctx.setTicketsDir(currentTicketsDir);
+        if (active.aborted) {
+          return;
+        }
+      }
+      if (next.kind === "local" && (allowStartup || attachmentChanged || directoryChanged)) {
+        const hasConfig = await configFileExists(ctx.getCurrentTicketsDir());
+        if (hasConfig && !active.aborted) {
+          await ctx.listenerQueue.run(async () => {
+            if (!active.aborted) {
+              await startLocalWebhookServer(ctx, active);
+            }
+          });
+        }
+        if (
+          allowStartup &&
+          !reachable &&
+          !active.aborted &&
+          vscode.workspace.getConfiguration("operator").get("autoStart", true)
+        ) {
+          await startOperatorServerCommand(ctx, true);
+        }
+      }
+      if (active.aborted) {
+        return;
+      }
+      updateStatusBar(ctx);
+      await issueTypeService.refresh();
+      if (active.aborted) {
+        return;
+      }
+      await Promise.all([ctx.refreshAllProviders(), updateOperatorContext(ctx)]);
+      if (active.aborted) {
+        return;
+      }
+      if (ctx.attachedServer) {
+        await resumePendingConnect(connectDeps);
+      }
+      if (authRequired && next.kind === "hosted") {
+        void vscode.window
+          .showInformationMessage(`Operator at ${url} requires sign-in.`, "Sign In")
+          .then((choice) => (choice && !active.aborted ? signInToCurrent() : undefined));
+      } else if (!reachable && next.kind === "hosted") {
+        void vscode.window
+          .showWarningMessage(`Can't reach Operator at ${url}.`, "Retry", "Choose Connection")
+          .then((choice) => {
+            if (active.aborted) {
+              return undefined;
+            }
+            if (choice === "Retry") {
+              return ctx.reconnect();
+            }
+            if (choice === "Choose Connection") {
+              return vscode.commands.executeCommand(CHOOSE_CONNECTION_COMMAND);
+            }
+            return undefined;
+          });
+      }
+    });
+  }
+
+  function ticketApiClients(client: OperatorApiClient | undefined): void {
+    queueProvider.setApiClient(client);
+    inProgressProvider.setApiClient(client);
+    completedProvider.setApiClient(client);
+    campaignProvider.setApiClient(client);
+  }
+
+  async function saveWorkspaceChoice(choice: WorkspaceChoice): Promise<void> {
+    await context.workspaceState.update(WORKSPACE_CONNECTION, choice);
+    await context.workspaceState.update(APPROVED_WORKSPACE_ORIGIN, undefined);
+    await reconcileConnection(choice.kind === "local");
+  }
+
+  async function chooseConnection(
+    preferred?: typeof PICK_LOCAL | typeof PICK_REMOTE,
+  ): Promise<void> {
+    await runConnectionPicker(
+      {
+        ...readConnectionInputs(context),
+        selection: currentConnection().selection,
+        saveOff: () => saveWorkspaceChoice({ kind: "off" }),
+        saveLocal: () => saveWorkspaceChoice({ kind: "local" }),
+        saveRemote: async (origin, suggested) => {
+          if (suggested) {
+            await context.workspaceState.update(APPROVED_WORKSPACE_ORIGIN, origin);
+            await context.workspaceState.update(WORKSPACE_CONNECTION, undefined);
+            await reconcileConnection(false);
+          } else {
+            await saveWorkspaceChoice({ kind: "hosted", origin });
+          }
+        },
+      },
+      preferred,
+    );
+  }
+
   const campaignCtx: CampaignCommandContext = {
     getCurrentTicketsDir: () => currentTicketsDir,
-    refreshCampaigns: () => campaignProvider.refresh(),
+    refreshCampaigns: async () => {
+      await statusProvider.refresh();
+      await campaignProvider.refresh();
+    },
   };
 
   // Register all commands BEFORE any async work - ensures commands are
   // always available even if network/API initialization fails.
   context.subscriptions.push(
-    vscode.commands.registerCommand("operator.refreshCampaigns", () => campaignProvider.refresh()),
+    vscode.commands.registerCommand("operator.refreshCampaigns", campaignCtx.refreshCampaigns),
     vscode.commands.registerCommand("operator.launchCampaign", (node?: CampaignNode) =>
       launchCampaignCommand(campaignCtx, node),
     ),
@@ -1191,8 +1509,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     vscode.commands.registerCommand("operator.openCampaign", (node?: CampaignNode) =>
       openCampaignCommand(campaignCtx, node),
     ),
+    vscode.commands.registerCommand("operator.retryConnection", () => ctx.reconnect()),
     vscode.commands.registerCommand("operator.showStatus", () => showStatus(ctx)),
-    vscode.commands.registerCommand("operator.refreshTickets", () => ctx.refreshAllProviders()),
+    vscode.commands.registerCommand("operator.refreshTickets", () => ctx.reconnect()),
     vscode.commands.registerCommand("operator.focusTicket", (name: string, ticket?: TicketInfo) =>
       focusTicketTerminal(ctx, name, ticket),
     ),
@@ -1215,8 +1534,32 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     vscode.commands.registerCommand("operator.downloadOperator", () =>
       downloadOperatorCommand(ctx),
     ),
-    vscode.commands.registerCommand("operator.chooseConnection", () =>
-      chooseConnection(ctx, credentials, tokenStore),
+    vscode.commands.registerCommand("operator.attachAgent", async (agentId?: string) => {
+      let agent = agentId;
+      if (!agent) {
+        const { origin, signal } = currentConnection();
+        if (!origin) {
+          throw new Error("Choose an Operator connection first.");
+        }
+        const list = await new OperatorApiClient(origin).listActiveAgents();
+        signal.throwIfAborted();
+        const picked = await vscode.window.showQuickPick(
+          list.agents.map((a) => ({ label: a.ticket_id, description: a.project, id: a.id })),
+          { title: "Attach to agent terminal" },
+        );
+        signal.throwIfAborted();
+        agent = picked?.id;
+      }
+      if (agent) {
+        await handleConnect({ agent }, connectDeps);
+      }
+    }),
+    vscode.commands.registerCommand(CHOOSE_CONNECTION_COMMAND, () => chooseConnection()),
+    vscode.commands.registerCommand("operator.chooseLocalConnection", () =>
+      chooseConnection(PICK_LOCAL),
+    ),
+    vscode.commands.registerCommand("operator.chooseHostedConnection", () =>
+      chooseConnection(PICK_REMOTE),
     ),
     vscode.commands.registerCommand("operator.pauseQueue", () => pauseQueueCommand(ctx)),
     vscode.commands.registerCommand("operator.resumeQueue", () => resumeQueueCommand(ctx)),
@@ -1231,8 +1574,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       startOperatorServerCommand(ctx),
     ),
     vscode.commands.registerCommand("operator.selectWorkingDirectory", async () => {
+      if (await guardRemoteCommand("operator.selectWorkingDirectory", currentTicketsDir)) {
+        return;
+      }
       const operatorPath = await getOperatorPath(ctx.extensionContext);
       await selectWorkingDirectory(ctx.extensionContext, operatorPath ?? undefined);
+      await reconcileConnection(true);
     }),
     vscode.commands.registerCommand("operator.runSetup", () => runSetupCommand(ctx)),
     vscode.commands.registerCommand("operator.checkKanbanConnection", () =>
@@ -1244,17 +1591,22 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     vscode.commands.registerCommand("operator.configureLinear", () =>
       configureLinear(ctx.extensionContext),
     ),
-    vscode.commands.registerCommand("operator.startKanbanOnboarding", () =>
-      startKanbanOnboarding(ctx.extensionContext),
-    ),
-    vscode.commands.registerCommand("operator.startGitOnboarding", () =>
-      startGitOnboarding().then(() => ctx.refreshAllProviders()),
+    vscode.commands.registerCommand("operator.startKanbanOnboarding", async () => {
+      if (!(await guardRemoteCommand("operator.startKanbanOnboarding", currentTicketsDir))) {
+        await startKanbanOnboarding(ctx.extensionContext);
+      }
+    }),
+    vscode.commands.registerCommand("operator.startGitOnboarding", (slug?: string) =>
+      startGitOnboarding(slug).then(() => ctx.refreshAllProviders()),
     ),
     vscode.commands.registerCommand("operator.configureGitHub", () =>
-      onboardGitHub().then(() => ctx.refreshAllProviders()),
+      startGitOnboarding("github").then(() => ctx.refreshAllProviders()),
     ),
     vscode.commands.registerCommand("operator.configureGitLab", () =>
-      onboardGitLab().then(() => ctx.refreshAllProviders()),
+      startGitOnboarding("gitlab").then(() => ctx.refreshAllProviders()),
+    ),
+    vscode.commands.registerCommand("operator.createTicketsFromSelection", () =>
+      createTicketsFromSelection(ctx.getCurrentTicketsDir()),
     ),
     vscode.commands.registerCommand("operator.showCreateMenu", () => showCreateMenu(ctx)),
     vscode.commands.registerCommand(
@@ -1264,36 +1616,76 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       },
     ),
     vscode.commands.registerCommand("operator.detectLlmTools", () =>
-      detectLlmTools(ctx.extensionContext, getOperatorPath),
+      detectLlmTools(ctx.extensionContext),
     ),
     vscode.commands.registerCommand(
       "operator.setDefaultLlm",
       async (tool?: string, model?: string) => {
-        if (!tool || !model) {
+        if (!tool) {
           return;
         }
+        const { origin, assessment, selection, signal } = currentConnection();
+        if (!assessment?.connected) {
+          const canStart = selection.kind === "local" && !!assessment && !assessment.reachable;
+          const action = canStart ? "Start Operator Server" : "Review Connection";
+          const choice = await vscode.window.showWarningMessage(
+            "Connect to the Operator configuration before setting its preferred tool.",
+            action,
+          );
+          if (choice && !signal.aborted) {
+            await vscode.commands.executeCommand(
+              canStart ? "operator.startOperatorServer" : CHOOSE_CONNECTION_COMMAND,
+            );
+          }
+          return;
+        }
+        const client = new OperatorApiClient(origin);
         try {
-          const apiUrl = await discoverApiUrl(ctx.getCurrentTicketsDir());
-          await new OperatorApiClient(apiUrl).setDefaultLlm({ tool, model });
-          void vscode.window.showInformationMessage(`Default LLM set to ${tool}:${model}`);
-          void ctx.refreshAllProviders();
+          if (model || (await client.getDefaultLlm()).tool !== tool) {
+            await client.setDefaultLlm({ tool, model: model ?? "" });
+          }
+          if (!signal.aborted) {
+            void vscode.window.showInformationMessage(
+              `Default LLM set to ${model ? `${tool}:${model}` : tool}`,
+            );
+            await ctx.refreshAllProviders();
+          }
         } catch (err) {
-          const msg = err instanceof Error ? err.message : "Operator API not available";
-          void vscode.window.showErrorMessage(`Failed to set default LLM: ${msg}`);
+          if (!signal.aborted) {
+            const msg = err instanceof Error ? err.message : "Operator API not available";
+            void vscode.window.showErrorMessage(`Failed to set default LLM: ${msg}`);
+          }
         }
       },
     ),
-    vscode.commands.registerCommand("operator.signIn", async () => {
-      const apiUrl = await discoverApiUrl(ctx.getCurrentTicketsDir());
-      const outcome = await signIn(apiUrl, credentials, tokenStore);
-      if (outcome?.status === "approved") {
-        await ctx.refreshAllProviders();
+    vscode.commands.registerCommand("operator.copyApprovalCode", () => {
+      const approval = pendingApproval();
+      if (approval) {
+        return vscode.env.clipboard.writeText(approval.code);
+      }
+      return undefined;
+    }),
+    vscode.commands.registerCommand("operator.cancelApproval", () => pendingApproval()?.cancel()),
+    vscode.commands.registerCommand("operator.disconnectWorkspace", async () => {
+      const disconnect = "Disconnect";
+      const choice = await vscode.window.showWarningMessage(
+        "Disconnect Operator from this workspace?",
+        { modal: true },
+        disconnect,
+      );
+      if (choice === disconnect) {
+        await saveWorkspaceChoice({ kind: "off" });
       }
     }),
+    vscode.commands.registerCommand("operator.signIn", signInToCurrent),
     vscode.commands.registerCommand("operator.signOut", async () => {
-      const apiUrl = await discoverApiUrl(ctx.getCurrentTicketsDir());
-      await signOut(apiUrl, tokenStore);
-      await ctx.refreshAllProviders();
+      const { origin, signal } = currentConnection();
+      if (origin) {
+        await signOut(origin, tokenStore);
+        if (!signal.aborted) {
+          await ctx.reconnect();
+        }
+      }
     }),
     vscode.commands.registerCommand("operator.openWalkthrough", openWalkthrough),
     vscode.commands.registerCommand("operator.openSettings", async () => {
@@ -1304,6 +1696,49 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     }),
     // Link out to the daemon-hosted Operator UI (Simple Browser) for the
     // operational surfaces the extension webview no longer reimplements.
+    vscode.commands.registerCommand("operator.createTicket", async () => {
+      const dir = ctx.getCurrentTicketsDir();
+      if (!(await guardRemoteCommand("operator.createTicket", dir))) {
+        await openOperatorUi(dir, "create-tickets");
+      }
+    }),
+    vscode.commands.registerCommand("operator.createWorkflow", async () => {
+      const dir = ctx.getCurrentTicketsDir();
+      if (!(await guardRemoteCommand("operator.createWorkflow", dir))) {
+        await openOperatorUi(dir, "new-workflow");
+      }
+    }),
+    vscode.commands.registerCommand(
+      "operator.workflowActions",
+      (workflow: WorkflowIdentity, online: boolean) =>
+        showWorkflowActions(
+          workflow,
+          online && Boolean(currentConnection().assessment?.connected),
+          ctx.getCurrentTicketsDir(),
+        ),
+    ),
+    vscode.commands.registerCommand("operator.createTicketFromWorkflow", (item?: WorkflowItem) => {
+      if (item instanceof WorkflowItem) {
+        const [action] = workflowActionItems(
+          item.workflow,
+          item.online && Boolean(currentConnection().assessment?.connected),
+        );
+        if (action) {
+          return runWorkflowAction(action, ctx.getCurrentTicketsDir());
+        }
+      }
+      return undefined;
+    }),
+    vscode.commands.registerCommand("operator.openApiSpec", () => {
+      const { origin, assessment } = currentConnection();
+      if (origin && assessment?.connected) {
+        return openApiSpec(origin);
+      }
+      void vscode.window.showInformationMessage(
+        "Connect to Operator to open the OpenAPI specification.",
+      );
+      return undefined;
+    }),
     vscode.commands.registerCommand("operator.openUi", () =>
       openOperatorUi(ctx.getCurrentTicketsDir(), "dashboard"),
     ),
@@ -1342,7 +1777,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     ),
     vscode.commands.registerCommand("operator.startWebhookServer", () => startWebhookServer(ctx)),
     vscode.commands.registerCommand("operator.connectMcpServer", () =>
-      connectMcpServer(ctx.getCurrentTicketsDir()),
+      connectMcpServer(ctx.getCurrentTicketsDir(), () => ctx.statusProvider.refresh()),
     ),
     // ABXY navigation commands for status panel - registered last but still before async init
     vscode.commands.registerCommand("operator.statusSpecialAction", () => {
@@ -1365,120 +1800,35 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   );
 
   outputChannel.appendLine("[Operator] Command registration complete");
+  stopTerminalListener = () => ctx.listenerQueue.run(() => webhookServer.stop());
 
-  // Async initialization - failures here are recoverable; commands still work.
-  try {
-    await issueTypeService.refresh();
-
-    // Find tickets directory (check parent first, then workspace)
-    currentTicketsDir = await findParentTicketsDir();
-    await ctx.setTicketsDir(currentTicketsDir);
-
-    // Set up file watcher if tickets directory exists
-    if (currentTicketsDir) {
-      const watcher = vscode.workspace.createFileSystemWatcher(
-        new vscode.RelativePattern(currentTicketsDir, "**/*.md"),
-      );
-      watcher.onDidChange(() => {
-        void ctx.refreshAllProviders();
-      });
-      watcher.onDidCreate(() => {
-        void ctx.refreshAllProviders();
-      });
-      watcher.onDidDelete(() => {
-        void ctx.refreshAllProviders();
-      });
-      context.subscriptions.push(watcher);
-    }
-
-    // Probe-first attachment. livez decides that something is listening.
-    // /api/v1/health decides that this editor is signed in. Starting a
-    // binary is a local-mode fallback only.
-    const apiUrl = await discoverApiUrl(ctx.getCurrentTicketsDir());
-    let reachable = false;
-    let authenticated = false;
-    if (apiUrl) {
-      const client = new OperatorApiClient(apiUrl);
-      if (await client.isReachable()) {
-        reachable = true;
-        queueProvider.setApiClient(client);
-        inProgressProvider.setApiClient(client);
-        completedProvider.setApiClient(client);
-        campaignProvider.setApiClient(client);
-        try {
-          const health = await client.health();
-          authenticated = true;
-          ctx.attachedServer = { url: apiUrl, version: health.version };
-          outputChannel.appendLine(`[Operator] Attached to server at ${apiUrl}`);
-          void campaignProvider.refresh();
-        } catch (err) {
-          if (!(err instanceof AuthRequiredError)) {
-            reachable = false;
-          }
-        }
+  context.subscriptions.push(
+    vscode.workspace.onDidGrantWorkspaceTrust(() => {
+      void reconcileConnection(true).catch(warn);
+    }),
+    vscode.workspace.onDidChangeWorkspaceFolders(() => {
+      void reconcileConnection(true).catch(warn);
+    }),
+    vscode.workspace.onDidChangeConfiguration((event) => {
+      if (
+        event.affectsConfiguration("operator.apiUrl") ||
+        event.affectsConfiguration("operator.connectionMode") ||
+        event.affectsConfiguration("operator.workingDirectory") ||
+        event.affectsConfiguration("operator.ticketsDir")
+      ) {
+        void reconcileConnection(true).catch(warn);
       }
-    }
-    if (!authenticated) {
-      ctx.attachedServer = undefined;
-    }
-
-    const settings = connectionSettings();
-    const autoStart = vscode.workspace.getConfiguration("operator").get("autoStart", true);
-    const hasConfig = await configFileExists();
-    const action = startupAction({
-      mode: settings.mode,
-      apiUrl,
-      reachable,
-      authenticated,
-      autoStart,
-      hasConfig,
-    });
-    if (action === "start-local") {
-      await startOperatorServerCommand(ctx, false);
-    } else if (action === "sign-in") {
-      void vscode.window
-        .showInformationMessage(`Operator at ${apiUrl} requires sign-in.`, "Sign In")
-        .then((choice) => {
-          if (choice === "Sign In") {
-            return signIn(apiUrl, credentials, tokenStore);
-          }
-          return undefined;
-        });
-    } else if (action === "report-unreachable") {
-      void vscode.window.showWarningMessage(`Can't reach Operator at ${apiUrl}.`);
-    } else if (action === "prompt-choose") {
-      void vscode.window.showInformationMessage(
-        "No Operator server. Run Operator: Choose Connection.",
-      );
-    }
-
-    // The webhook listener is local. A remote Operator cannot call it.
-    if (shouldStartWebhook(settings.mode, apiUrl, hasConfig)) {
-      await startWebhookServer(ctx);
-    }
-
-    updateStatusBar(ctx);
-
-    // Restore working directory from persistent VS Code settings if globalState is empty.
-    // This happens before the walkthrough context so an existing local install
-    // counts as a connection choice.
-    const configWorkingDir = vscode.workspace
-      .getConfiguration("operator")
-      .get<string>("workingDirectory");
-    if (configWorkingDir && !context.globalState.get("operator.workingDirectory")) {
-      await context.globalState.update("operator.workingDirectory", configWorkingDir);
-    }
-
-    await updateOperatorContext(ctx);
-
-    const connectionChosen = context.globalState.get<boolean>(CONNECTION_CHOSEN_STATE) === true;
-    if (!connectionChosen) {
-      void vscode.commands.executeCommand(
-        "workbench.action.openWalkthrough",
-        "untra.operator-terminals#operator-setup",
-        false,
-      );
-    }
+    }),
+    {
+      dispose: () => {
+        resetConnection({ kind: "undecided" });
+        watcher?.dispose();
+        sessionWatcher?.dispose();
+      },
+    },
+  );
+  try {
+    await reconcileConnection(true);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     outputChannel.appendLine(`[Operator] Activation error: ${msg}`);
@@ -1489,9 +1839,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   }
 }
 
-/**
- * Extension deactivation
- */
-export function deactivate(): void {
-  // Cleanup handled by disposables registered in context.subscriptions
+export async function deactivate(): Promise<void> {
+  await stopTerminalListener?.();
+  stopTerminalListener = undefined;
 }

@@ -1,3 +1,5 @@
+import { gitProviderCatalog } from "../../../src/generated/GitProviderCatalog";
+import { git as sectionMeta } from "../sectionMeta";
 import React, { useCallback } from "react";
 import { TextInput, SelectInput, Toggle } from "../primitives";
 import { SectionHeader } from "../SectionHeader";
@@ -11,29 +13,39 @@ interface GitRepositoriesSectionProps {
 
 export function GitRepositoriesSection({ git, onUpdate }: GitRepositoriesSectionProps) {
   const provider = git.provider;
-  const githubEnabled = git.github.enabled;
-  const githubTokenEnv = git.github.token_env;
+  const forge =
+    provider && provider in git && provider !== "bitbucket" && provider !== "azuredevops"
+      ? git[provider]
+      : undefined;
   const branchFormat = git.branch_format;
   const useWorktrees = git.use_worktrees;
   const handleProviderChange = useCallback(
     (event: React.ChangeEvent<HTMLSelectElement>) =>
-      onUpdate("git", "provider", event.target.value),
+      onUpdate("git", "provider", event.target.value || null),
     [onUpdate],
   );
-  const handleGithubEnabledChange = useCallback(
+  const handleEnabledChange = useCallback(
     (event: React.ChangeEvent<HTMLInputElement>) =>
-      onUpdate("git.github", "enabled", event.target.checked),
-    [onUpdate],
+      onUpdate(`git.${provider}`, "enabled", event.target.checked),
+    [onUpdate, provider],
   );
-  const commitGithubToken = useCallback(
-    (next: string) => onUpdate("git.github", "token_env", next),
-    [onUpdate],
+  const commitToken = useCallback(
+    (next: string) => onUpdate(`git.${provider}`, "token_env", next),
+    [onUpdate, provider],
+  );
+  const commitHost = useCallback(
+    (next: string) => onUpdate(`git.${provider}`, "host", next || null),
+    [onUpdate, provider],
+  );
+  const hostDraft = useDraftField(
+    forge && "host" in forge && typeof forge.host === "string" ? forge.host : "",
+    commitHost,
   );
   const commitBranchFormat = useCallback(
     (next: string) => onUpdate("git", "branch_format", next),
     [onUpdate],
   );
-  const githubTokenDraft = useDraftField(githubTokenEnv, commitGithubToken);
+  const tokenDraft = useDraftField(forge?.token_env ?? "", commitToken);
   const branchFormatDraft = useDraftField(branchFormat, commitBranchFormat);
   const handleWorktreesChange = useCallback(
     (event: React.ChangeEvent<HTMLInputElement>) =>
@@ -43,38 +55,39 @@ export function GitRepositoriesSection({ git, onUpdate }: GitRepositoriesSection
 
   return (
     <div className="op-mb-4">
-      <SectionHeader id="section-git" title="Git Repositories" />
-      <p className="op-body1 op-text-secondary op-mb-1">
-        Configure workspace git provider and branch settings. For more details see the{" "}
-        <a href="https://operator.untra.io/getting-started/git/">git documentation</a>
-      </p>
+      <SectionHeader meta={sectionMeta} />
 
-      <div className="op-col" style={{ gap: 20 }}>
-        <SelectInput
-          label="Git Provider"
-          value={provider || "github"}
-          onChange={handleProviderChange}
-        >
-          <option value="github">GitHub</option>
-          <option value="gitlab">GitLab</option>
-          <option value="bitbucket">Bitbucket</option>
-          <option value="azuredevops">Azure DevOps</option>
+      <div className="op-col op-settings-fields">
+        <SelectInput label="Git Provider" value={provider ?? ""} onChange={handleProviderChange}>
+          <option value="">Auto-detect from remote</option>
+          {gitProviderCatalog
+            .filter((entry) => entry.onboardable || entry.configKey === provider)
+            .map((entry) => (
+              <option key={entry.slug} value={entry.configKey} disabled={!entry.onboardable}>
+                {entry.label}
+                {entry.onboardable ? "" : " (detection only)"}
+              </option>
+            ))}
         </SelectInput>
 
-        <Toggle
-          checked={githubEnabled}
-          onChange={handleGithubEnabledChange}
-          label="GitHub integration enabled"
-        />
+        {forge && (
+          <>
+            <Toggle
+              checked={forge.enabled}
+              onChange={handleEnabledChange}
+              label={`Enable ${provider} integration`}
+            />
 
-        <TextInput
-          label="GitHub Token Environment Variable"
-          {...githubTokenDraft}
-          placeholder="GITHUB_TOKEN"
-          helperText="Name of the environment variable containing your GitHub personal access token"
-          disabled={!githubEnabled}
-        />
+            <TextInput
+              label="Token environment variable"
+              {...tokenDraft}
+              helperText="Name of the environment variable containing the provider token"
+              disabled={!forge.enabled}
+            />
 
+            {"host" in forge && <TextInput label="Host" {...hostDraft} disabled={!forge.enabled} />}
+          </>
+        )}
         <TextInput
           label="Branch Format"
           {...branchFormatDraft}

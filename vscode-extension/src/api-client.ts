@@ -1,3 +1,9 @@
+import type {
+  GitProviderOnboardingResponse,
+  GitStatusResponse,
+  WriteGitConfigRequest,
+  WriteGitConfigResponse,
+} from "./generated";
 /**
  * Operator REST API client
  *
@@ -5,22 +11,30 @@
  * attaches the credential from `auth/credentials`, retries once after a refresh on 401, and normalizes errors into `ApiError`.
  */
 
-import * as vscode from "vscode";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 
-import { credentialProvider } from "./auth/credentials";
+import type {
+  BatchPreview,
+  BatchCreated,
+  BatchRequest,
+  WorkflowRecipe,
+  WorkflowDataset,
+} from "./generated";
+import { credentialProvider, isLoopbackUrl } from "./auth/credentials";
 import { ApiError, AuthRequiredError } from "./auth/errors";
-import { CONNECTION_MODE_REMOTE, readConnectionSettings } from "./connection";
+import { currentConnection } from "./connection";
 
 // Import generated types from Rust bindings (source of truth)
 import type {
   ActiveAgentsResponse,
   ConnectTerminal,
+  AttachReference,
   CurrentSessionResponse,
   KanbanBoardResponse,
   LaunchTicketRequest,
   LaunchTicketResponse,
+  StatusResponse,
   HealthResponse,
   IssueTypeSummary,
   IssueTypeResponse,
@@ -173,6 +187,7 @@ export interface RejectReviewRequest {
  * API session info written by Operator when running in API mode
  */
 export interface ApiSessionInfo {
+  origin?: string;
   port: number;
   pid: number;
   started_at: string;
@@ -191,7 +206,11 @@ export interface ApiSessionInfo {
  * listening there, discovered from the same file the port came from. The
  * credential provider is already keyed the same way.
  */
-const PROFILE_BY_URL = new Map<string, string>();
+let localProfile: { origin: string; id: string } | undefined;
+
+export function localProfileId(origin: string): string | undefined {
+  return localProfile?.origin === origin ? localProfile.id : undefined;
+}
 
 /** Routes a request at the configuration the daemon serves. */
 export function profileApiPath(apiPath: string, profileId: string | undefined): string {
@@ -213,51 +232,46 @@ export function toJson(value: unknown): string {
   return JSON.stringify(value, (_key, v: unknown) => (typeof v === "bigint" ? Number(v) : v));
 }
 
-function stripTrailingSlash(url: string): string {
-  return url.replace(/\/+$/, "");
-}
-
 /**
  * Port advertised by a local daemon in `.tickets/operator/api-session.json`.
  * Remote mode does not consult this file.
  */
-export async function discoverLocalApiUrl(ticketsDir: string | undefined): Promise<string> {
+export async function discoverLocalApiUrl(
+  ticketsDir: string | undefined,
+  configuredOrigin?: string,
+): Promise<string> {
+  const fallback = configuredOrigin ?? DEFAULT_API_URL;
   if (ticketsDir) {
     const sessionFile = path.join(ticketsDir, "operator", "api-session.json");
     try {
       const content = await fs.readFile(sessionFile, "utf-8");
       const session = JSON.parse(content) as ApiSessionInfo;
-      const url = `http://localhost:${session.port}`;
-      if (session.profile_id) {
-        PROFILE_BY_URL.set(url, session.profile_id);
+      const url = session.origin ?? `http://localhost:${session.port}`;
+      if (
+        Number.isInteger(session.port) &&
+        session.port > 0 &&
+        session.port <= 65_535 &&
+        (!configuredOrigin || url === configuredOrigin) &&
+        isLoopbackUrl(url) &&
+        new URL(url).origin === url
+      ) {
+        localProfile = session.profile_id ? { origin: url, id: session.profile_id } : undefined;
+        return url;
       }
-      return url;
     } catch {
       // Session file doesn't exist or is invalid, fall through
     }
   }
-  return DEFAULT_API_URL;
+  localProfile = undefined;
+  return fallback;
 }
 
-/**
- * Discover Operator API URL.
- *
- * Remote mode returns only the saved `operator.apiUrl`. Local mode checks:
- * 1. Explicitly-set operator.apiUrl (config.inspect distinguishes a user
- *    setting from the default value)
- * 2. .tickets/operator/api-session.json (written by a running Operator)
- * 3. The default http://localhost:7008
- */
-export async function discoverApiUrl(ticketsDir: string | undefined): Promise<string> {
-  const config = vscode.workspace.getConfiguration("operator");
-  const settings = readConnectionSettings(config);
-  if (settings.mode === CONNECTION_MODE_REMOTE) {
-    return settings.explicitApiUrl ? stripTrailingSlash(settings.explicitApiUrl) : "";
-  }
-  if (settings.explicitApiUrl) {
-    return stripTrailingSlash(settings.explicitApiUrl);
-  }
-  return discoverLocalApiUrl(ticketsDir);
+// Keep existing callers asynchronous while routing all requests through the selected origin.
+export function discoverApiUrl(_ticketsDir: string | undefined): Promise<string> {
+  const { assessment, origin } = currentConnection();
+  const blockedOrigin =
+    assessment?.mismatch?.kind === "project" || assessment?.mismatch?.kind === "version";
+  return Promise.resolve(blockedOrigin ? "" : origin);
 }
 
 function withBearer(init: RequestInit, token: string | undefined): RequestInit {
@@ -285,11 +299,11 @@ function jsonInit(method: string, body: unknown): RequestInit {
  * Client for the Operator REST API
  */
 export class OperatorApiClient {
-  private baseUrl: string;
+  private readonly signal: AbortSignal | undefined;
 
-  constructor(baseUrl?: string) {
-    const config = vscode.workspace.getConfiguration("operator");
-    this.baseUrl = baseUrl || config.get("apiUrl", DEFAULT_API_URL);
+  constructor(private readonly baseUrl: string) {
+    const current = currentConnection();
+    this.signal = baseUrl === current.origin ? current.signal : undefined;
   }
 
   /**
@@ -300,16 +314,25 @@ export class OperatorApiClient {
    * it, and repeating the request would only repeat the rejection.
    */
   private async send(apiPath: string, init: RequestInit = {}): Promise<Response> {
+    if (!this.baseUrl) {
+      throw new Error("Choose an Operator connection first.");
+    }
+    this.signal?.throwIfAborted();
     const provider = credentialProvider();
-    const url = `${this.baseUrl}${profileApiPath(apiPath, PROFILE_BY_URL.get(this.baseUrl))}`;
+    const url = `${this.baseUrl}${profileApiPath(apiPath, localProfileId(this.baseUrl))}`;
 
     const token = await provider.bearer(this.baseUrl);
-    let response = await fetch(url, withBearer(init, token));
+    const request = { ...init, signal: this.signal, redirect: "error" } as const;
+    this.signal?.throwIfAborted();
+    let response = await fetch(url, withBearer(request, token));
+    this.signal?.throwIfAborted();
 
     if (response.status === 401) {
       const refreshed = await provider.refresh(this.baseUrl);
       if (refreshed && refreshed !== token) {
-        response = await fetch(url, withBearer(init, refreshed));
+        this.signal?.throwIfAborted();
+        response = await fetch(url, withBearer(request, refreshed));
+        this.signal?.throwIfAborted();
       }
     }
 
@@ -341,7 +364,10 @@ export class OperatorApiClient {
    */
   async isReachable(): Promise<boolean> {
     try {
-      const response = await fetch(`${this.baseUrl}${LIVEZ_PATH}`);
+      const response = await fetch(`${this.baseUrl}${LIVEZ_PATH}`, {
+        signal: this.signal,
+        redirect: "error",
+      });
       return response.ok;
     } catch {
       return false;
@@ -360,6 +386,12 @@ export class OperatorApiClient {
       }
       throw err;
     }
+  }
+
+  localConfigurationHealth(): Promise<HealthResponse> {
+    return localProfile?.origin === this.baseUrl
+      ? this.request<StatusResponse>("/api/v1/status")
+      : this.health();
   }
 
   /** The identity the daemon sees for the extension's current credential. */
@@ -400,6 +432,19 @@ export class OperatorApiClient {
   /** Agents currently running, for the review pickers. */
   async listActiveAgents(): Promise<ActiveAgentsResponse> {
     return this.request("/api/v1/agents/active");
+  }
+
+  issueAttach(agent: string): Promise<AttachReference> {
+    return this.request(`/api/v1/agents/${encodeURIComponent(agent)}/connect/attach`, {
+      method: "POST",
+    });
+  }
+
+  redeemAttach(agent: string, attach: AttachReference): Promise<ConnectTerminal> {
+    return this.request(
+      `/api/v1/agents/${encodeURIComponent(agent)}/connect/redeem`,
+      jsonInit("POST", attach),
+    );
   }
 
   /** What to run after opening an agent's workspace: attach while live, resume once gone. */
@@ -474,6 +519,18 @@ export class OperatorApiClient {
   /**
    * List all configured projects with analysis data
    */
+  async listGitProviders(): Promise<GitProviderOnboardingResponse[]> {
+    return this.request("/api/v1/git/providers");
+  }
+
+  async gitStatus(): Promise<GitStatusResponse> {
+    return this.request("/api/v1/git/config");
+  }
+
+  async saveGitProvider(request: WriteGitConfigRequest): Promise<WriteGitConfigResponse> {
+    return this.request("/api/v1/git/config", jsonInit("PUT", request));
+  }
+
   async getProjects(): Promise<ProjectSummary[]> {
     return this.request("/api/v1/projects");
   }
@@ -488,6 +545,22 @@ export class OperatorApiClient {
   /**
    * List all issue types from the registry
    */
+  parseWorkflowRecords(text: string): Promise<WorkflowDataset["rows"]> {
+    return this.request("/api/v1/workflows/records", jsonInit("POST", { text }));
+  }
+
+  workflowRecipes(): Promise<Record<string, WorkflowRecipe>> {
+    return this.request("/api/v1/workflows/recipes");
+  }
+
+  previewWorkflowBatch(request: BatchRequest): Promise<BatchPreview> {
+    return this.request("/api/v1/tickets/batch/preview", jsonInit("POST", request));
+  }
+
+  createWorkflowBatch(request: BatchRequest): Promise<BatchCreated> {
+    return this.request("/api/v1/tickets/batch", jsonInit("POST", request));
+  }
+
   async listIssueTypes(): Promise<IssueTypeSummary[]> {
     return this.request("/api/v1/issuetypes");
   }
@@ -495,8 +568,10 @@ export class OperatorApiClient {
   /**
    * Get a single issue type by key
    */
-  async getIssueType(key: string): Promise<IssueTypeResponse> {
-    return this.request(`/api/v1/issuetypes/${encodeURIComponent(key)}`);
+  async getIssueType(key: string, collection?: string): Promise<IssueTypeResponse> {
+    return this.request(
+      `/api/v1/issuetypes/${encodeURIComponent(key)}${collection ? `?collection=${encodeURIComponent(collection)}` : ""}`,
+    );
   }
 
   /**

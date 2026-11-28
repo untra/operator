@@ -1,6 +1,6 @@
 @font-face {
     font-family: "operator-icons";
-    src: url("./operator-icons.woff?a45ae826b8b258c9f4f17dc8f3de6a5c") format("woff");
+    src: url("./operator-icons.woff?5cf58b1793a95f28233e03f02e860594") format("woff");
 }
 
 i[class^="opi-"]:before, i[class*=" opi-"]:before {
@@ -38,51 +38,63 @@ i[class^="opi-"]:before, i[class*=" opi-"]:before {
 .opi-openrouter:before {
     content: "\f108";
 }
-.opi-ollama:before {
+.opi-openapi:before {
     content: "\f109";
 }
-.opi-notification:before {
+.opi-ollama:before {
     content: "\f10a";
 }
-.opi-lmstudio:before {
+.opi-notification:before {
     content: "\f10b";
 }
-.opi-linear:before {
+.opi-mcp:before {
     content: "\f10c";
 }
-.opi-google:before {
+.opi-lmstudio:before {
     content: "\f10d";
 }
-.opi-gitlab:before {
+.opi-linear:before {
     content: "\f10e";
 }
-.opi-github:before {
+.opi-keycloak:before {
     content: "\f10f";
 }
-.opi-gitea:before {
+.opi-google:before {
     content: "\f110";
 }
-.opi-gemini:before {
+.opi-gitlab:before {
     content: "\f111";
 }
-.opi-forgejo:before {
+.opi-github:before {
     content: "\f112";
 }
-.opi-codex:before {
+.opi-gitea:before {
     content: "\f113";
 }
-.opi-coder:before {
+.opi-gemini:before {
     content: "\f114";
 }
-.opi-cmux:before {
+.opi-forgejo:before {
     content: "\f115";
 }
-.opi-claude:before {
+.opi-codex:before {
     content: "\f116";
 }
-.opi-atlassian:before {
+.opi-coder:before {
     content: "\f117";
 }
-.opi-anthropic:before {
+.opi-cmux:before {
     content: "\f118";
+}
+.opi-claude:before {
+    content: "\f119";
+}
+.opi-authentik:before {
+    content: "\f11a";
+}
+.opi-atlassian:before {
+    content: "\f11b";
+}
+.opi-anthropic:before {
+    content: "\f11c";
 }

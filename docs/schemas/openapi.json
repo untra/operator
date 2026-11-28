@@ -80,8 +80,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-capability": "agents:read",
-        "x-operator-scope": "read"
+        "x-operator-scope": "read",
+        "x-operator-capability": "agents:read"
       }
     },
     "/api/v1/agents/{agent_id}": {
@@ -139,8 +139,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-scope": "read",
-        "x-operator-capability": "agents:read"
+        "x-operator-capability": "agents:read",
+        "x-operator-scope": "read"
       }
     },
     "/api/v1/agents/{agent_id}/approve": {
@@ -211,6 +211,126 @@
         "x-operator-scope": "write"
       }
     },
+    "/api/v1/agents/{agent_id}/connect/attach": {
+      "post": {
+        "tags": [
+          "Agents"
+        ],
+        "operationId": "issue",
+        "parameters": [
+          {
+            "name": "agent_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "x-operator-csrf",
+            "in": "header",
+            "description": "Required for cookie-authenticated mutations; omit when using bearer authentication.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AttachReference"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "x-operator-capability": "agents:focus",
+        "x-operator-scope": "execute"
+      }
+    },
+    "/api/v1/agents/{agent_id}/connect/redeem": {
+      "post": {
+        "tags": [
+          "Agents"
+        ],
+        "operationId": "redeem",
+        "parameters": [
+          {
+            "name": "agent_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "x-operator-csrf",
+            "in": "header",
+            "description": "Required for cookie-authenticated mutations; omit when using bearer authentication.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AttachReference"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectTerminal"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "x-operator-scope": "execute",
+        "x-operator-capability": "agents:focus"
+      }
+    },
     "/api/v1/agents/{agent_id}/connect/terminal": {
       "get": {
         "tags": [
@@ -266,8 +386,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-scope": "read",
-        "x-operator-capability": "agents:read"
+        "x-operator-capability": "agents:read",
+        "x-operator-scope": "read"
       }
     },
     "/api/v1/agents/{agent_id}/focus": {
@@ -706,9 +826,6 @@
           }
         },
         "security": [
-          {
-            "bearerAuth": []
-          },
           {
             "sessionCookie": []
           }
@@ -1696,8 +1813,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-scope": "read",
-        "x-operator-capability": "campaigns:read"
+        "x-operator-capability": "campaigns:read",
+        "x-operator-scope": "read"
       },
       "post": {
         "tags": [
@@ -1761,8 +1878,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-scope": "write",
-        "x-operator-capability": "campaigns:create"
+        "x-operator-capability": "campaigns:create",
+        "x-operator-scope": "write"
       }
     },
     "/api/v1/campaigns/{id}": {
@@ -1817,8 +1934,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-capability": "campaigns:read",
-        "x-operator-scope": "read"
+        "x-operator-scope": "read",
+        "x-operator-capability": "campaigns:read"
       }
     },
     "/api/v1/campaigns/{id}/launch": {
@@ -2025,8 +2142,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-scope": "read",
-        "x-operator-capability": "campaigns:read"
+        "x-operator-capability": "campaigns:read",
+        "x-operator-scope": "read"
       }
     },
     "/api/v1/collections": {
@@ -2237,8 +2354,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-capability": "collections:update",
-        "x-operator-scope": "write"
+        "x-operator-scope": "write",
+        "x-operator-capability": "collections:update"
       }
     },
     "/api/v1/configuration": {
@@ -2273,8 +2390,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-capability": "configuration:read",
-        "x-operator-scope": "admin"
+        "x-operator-scope": "admin",
+        "x-operator-capability": "configuration:read"
       },
       "patch": {
         "tags": [
@@ -2338,8 +2455,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-capability": "configuration:update",
-        "x-operator-scope": "admin"
+        "x-operator-scope": "admin",
+        "x-operator-capability": "configuration:update"
       }
     },
     "/api/v1/connections": {
@@ -2413,8 +2530,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-capability": "connections:read",
-        "x-operator-scope": "admin"
+        "x-operator-scope": "admin",
+        "x-operator-capability": "connections:read"
       }
     },
     "/api/v1/delegators": {
@@ -2664,8 +2781,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-scope": "admin",
-        "x-operator-capability": "delegators:create"
+        "x-operator-capability": "delegators:create",
+        "x-operator-scope": "admin"
       }
     },
     "/api/v1/delegators/{name}": {
@@ -3228,11 +3345,45 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-capability": "execution-targets:read",
-        "x-operator-scope": "read"
+        "x-operator-scope": "read",
+        "x-operator-capability": "execution-targets:read"
       }
     },
     "/api/v1/git/config": {
+      "get": {
+        "tags": [
+          "Git"
+        ],
+        "operationId": "git_config_status",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GitStatusResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "x-operator-scope": "read",
+        "x-operator-capability": "git:read"
+      },
       "put": {
         "tags": [
           "Git"
@@ -3285,8 +3436,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-scope": "admin",
-        "x-operator-capability": "git:update"
+        "x-operator-capability": "git:update",
+        "x-operator-scope": "admin"
       }
     },
     "/api/v1/git/providers": {
@@ -3656,8 +3807,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-capability": "issuetypes:create",
-        "x-operator-scope": "write"
+        "x-operator-scope": "write",
+        "x-operator-capability": "issuetypes:create"
       }
     },
     "/api/v1/issuetypes/{key}": {
@@ -3818,8 +3969,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-scope": "write",
-        "x-operator-capability": "issuetypes:update"
+        "x-operator-capability": "issuetypes:update",
+        "x-operator-scope": "write"
       },
       "delete": {
         "tags": [
@@ -3952,8 +4103,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-capability": "issuetypes:read",
-        "x-operator-scope": "read"
+        "x-operator-scope": "read",
+        "x-operator-capability": "issuetypes:read"
       }
     },
     "/api/v1/issuetypes/{key}/steps": {
@@ -4181,8 +4332,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-scope": "write",
-        "x-operator-capability": "issuetypes:update"
+        "x-operator-capability": "issuetypes:update",
+        "x-operator-scope": "write"
       }
     },
     "/api/v1/issuetypes/{key}/workflow-preview": {
@@ -4308,8 +4459,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-scope": "admin",
-        "x-operator-capability": "kanban:update"
+        "x-operator-capability": "kanban:update",
+        "x-operator-scope": "admin"
       }
     },
     "/api/v1/kanban/projects": {
@@ -4367,8 +4518,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-scope": "execute",
-        "x-operator-capability": "kanban:execute"
+        "x-operator-capability": "kanban:execute",
+        "x-operator-scope": "execute"
       }
     },
     "/api/v1/kanban/providers": {
@@ -4408,8 +4559,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-capability": "kanban:read",
-        "x-operator-scope": "read"
+        "x-operator-scope": "read",
+        "x-operator-capability": "kanban:read"
       }
     },
     "/api/v1/kanban/session-env": {
@@ -4467,8 +4618,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-capability": "kanban:create",
-        "x-operator-scope": "admin"
+        "x-operator-scope": "admin",
+        "x-operator-capability": "kanban:create"
       }
     },
     "/api/v1/kanban/statuses": {
@@ -4526,8 +4677,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-scope": "execute",
-        "x-operator-capability": "kanban:execute"
+        "x-operator-capability": "kanban:execute",
+        "x-operator-scope": "execute"
       }
     },
     "/api/v1/kanban/validate": {
@@ -4867,8 +5018,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-capability": "license:read",
-        "x-operator-scope": "read"
+        "x-operator-scope": "read",
+        "x-operator-capability": "license:read"
       },
       "put": {
         "tags": [
@@ -4932,8 +5083,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-capability": "license:update",
-        "x-operator-scope": "admin"
+        "x-operator-scope": "admin",
+        "x-operator-capability": "license:update"
       },
       "delete": {
         "tags": [
@@ -4977,8 +5128,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-scope": "admin",
-        "x-operator-capability": "license:delete"
+        "x-operator-capability": "license:delete",
+        "x-operator-scope": "admin"
       }
     },
     "/api/v1/llm-tools": {
@@ -5014,8 +5165,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-scope": "read",
-        "x-operator-capability": "llm-tools:read"
+        "x-operator-capability": "llm-tools:read",
+        "x-operator-scope": "read"
       }
     },
     "/api/v1/llm-tools/default": {
@@ -5117,8 +5268,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-capability": "llm-tools:update",
-        "x-operator-scope": "admin"
+        "x-operator-scope": "admin",
+        "x-operator-capability": "llm-tools:update"
       }
     },
     "/api/v1/mcp/descriptor": {
@@ -5155,8 +5306,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-capability": "mcp:read",
-        "x-operator-scope": "read"
+        "x-operator-scope": "read",
+        "x-operator-capability": "mcp:read"
       }
     },
     "/api/v1/mcp/message": {
@@ -5230,8 +5381,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-scope": "execute",
-        "x-operator-capability": "mcp:connect"
+        "x-operator-capability": "mcp:connect",
+        "x-operator-scope": "execute"
       }
     },
     "/api/v1/mcp/sse": {
@@ -5268,8 +5419,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-capability": "mcp:connect",
-        "x-operator-scope": "execute"
+        "x-operator-scope": "execute",
+        "x-operator-capability": "mcp:connect"
       }
     },
     "/api/v1/model-servers": {
@@ -5305,8 +5456,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-capability": "model-servers:read",
-        "x-operator-scope": "read"
+        "x-operator-scope": "read",
+        "x-operator-capability": "model-servers:read"
       },
       "post": {
         "tags": [
@@ -5411,8 +5562,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-scope": "read",
-        "x-operator-capability": "model-servers:read"
+        "x-operator-capability": "model-servers:read",
+        "x-operator-scope": "read"
       }
     },
     "/api/v1/model-servers/kinds/{slug}/models": {
@@ -5528,8 +5679,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-capability": "model-servers:read",
-        "x-operator-scope": "read"
+        "x-operator-scope": "read",
+        "x-operator-capability": "model-servers:read"
       },
       "put": {
         "tags": [
@@ -5613,8 +5764,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-capability": "model-servers:update",
-        "x-operator-scope": "admin"
+        "x-operator-scope": "admin",
+        "x-operator-capability": "model-servers:update"
       },
       "delete": {
         "tags": [
@@ -5748,8 +5899,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-scope": "execute",
-        "x-operator-capability": "model-servers:execute"
+        "x-operator-capability": "model-servers:execute",
+        "x-operator-scope": "execute"
       }
     },
     "/api/v1/profiles": {
@@ -5787,8 +5938,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-scope": "read",
-        "x-operator-capability": "profiles:read"
+        "x-operator-capability": "profiles:read",
+        "x-operator-scope": "read"
       },
       "post": {
         "tags": [
@@ -5852,8 +6003,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-capability": "profiles:create",
-        "x-operator-scope": "admin"
+        "x-operator-scope": "admin",
+        "x-operator-capability": "profiles:create"
       }
     },
     "/api/v1/profiles/{profile_id}": {
@@ -5900,8 +6051,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-capability": "profiles:read",
-        "x-operator-scope": "read"
+        "x-operator-scope": "read",
+        "x-operator-capability": "profiles:read"
       },
       "patch": {
         "tags": [
@@ -5965,8 +6116,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-capability": "profiles:update",
-        "x-operator-scope": "admin"
+        "x-operator-scope": "admin",
+        "x-operator-capability": "profiles:update"
       }
     },
     "/api/v1/projects": {
@@ -6072,8 +6223,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-capability": "projects:create",
-        "x-operator-scope": "write"
+        "x-operator-scope": "write",
+        "x-operator-capability": "projects:create"
       }
     },
     "/api/v1/queue/kanban": {
@@ -6208,8 +6359,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-scope": "write",
-        "x-operator-capability": "queue:create"
+        "x-operator-capability": "queue:create",
+        "x-operator-scope": "write"
       }
     },
     "/api/v1/queue/status": {
@@ -6246,8 +6397,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-capability": "queue:read",
-        "x-operator-scope": "read"
+        "x-operator-scope": "read",
+        "x-operator-capability": "queue:read"
       }
     },
     "/api/v1/queue/sync": {
@@ -6519,8 +6670,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-capability": "setup:create",
-        "x-operator-scope": "admin"
+        "x-operator-scope": "admin",
+        "x-operator-capability": "setup:create"
       }
     },
     "/api/v1/setup/status": {
@@ -6555,8 +6706,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-capability": "setup:read",
-        "x-operator-scope": "read"
+        "x-operator-scope": "read",
+        "x-operator-capability": "setup:read"
       }
     },
     "/api/v1/setup/steps": {
@@ -6704,8 +6855,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-capability": "targets:read",
-        "x-operator-scope": "read"
+        "x-operator-scope": "read",
+        "x-operator-capability": "targets:read"
       },
       "post": {
         "tags": [
@@ -6767,8 +6918,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-scope": "admin",
-        "x-operator-capability": "targets:create"
+        "x-operator-capability": "targets:create",
+        "x-operator-scope": "admin"
       }
     },
     "/api/v1/targets/{name}": {
@@ -7026,8 +7177,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-capability": "telemetry:read",
-        "x-operator-scope": "admin"
+        "x-operator-scope": "admin",
+        "x-operator-capability": "telemetry:read"
       }
     },
     "/api/v1/tickets": {
@@ -7095,8 +7246,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-scope": "write",
-        "x-operator-capability": "tickets:create"
+        "x-operator-capability": "tickets:create",
+        "x-operator-scope": "write"
       }
     },
     "/api/v1/tickets/batch": {
@@ -7221,8 +7372,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-scope": "read",
-        "x-operator-capability": "tickets:read"
+        "x-operator-capability": "tickets:read",
+        "x-operator-scope": "read"
       }
     },
     "/api/v1/tickets/preview": {
@@ -7348,8 +7499,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-scope": "read",
-        "x-operator-capability": "tickets:read"
+        "x-operator-capability": "tickets:read",
+        "x-operator-scope": "read"
       }
     },
     "/api/v1/tickets/{id}/campaign": {
@@ -7541,8 +7692,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-scope": "execute",
-        "x-operator-capability": "tickets:launch"
+        "x-operator-capability": "tickets:launch",
+        "x-operator-scope": "execute"
       }
     },
     "/api/v1/tickets/{id}/status": {
@@ -7629,8 +7780,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-capability": "tickets:update",
-        "x-operator-scope": "write"
+        "x-operator-scope": "write",
+        "x-operator-capability": "tickets:update"
       }
     },
     "/api/v1/tickets/{id}/steps/{step}/complete": {
@@ -7856,6 +8007,398 @@
         ],
         "x-operator-scope": "read",
         "x-operator-capability": "workflow-formats:read"
+      }
+    },
+    "/api/v1/workflows/boards": {
+      "get": {
+        "tags": [
+          "Tickets"
+        ],
+        "operationId": "workflow_boards",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/BoardScope"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "x-operator-scope": "read",
+        "x-operator-capability": "tickets:read"
+      }
+    },
+    "/api/v1/workflows/boards/mapping": {
+      "put": {
+        "tags": [
+          "Tickets"
+        ],
+        "operationId": "workflow_board_mapping",
+        "parameters": [
+          {
+            "name": "x-operator-csrf",
+            "in": "header",
+            "description": "Required for cookie-authenticated mutations; omit when using bearer authentication.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BoardMapping"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "x-operator-scope": "write",
+        "x-operator-capability": "kanban:update"
+      }
+    },
+    "/api/v1/workflows/boards/records": {
+      "post": {
+        "tags": [
+          "Tickets"
+        ],
+        "operationId": "workflow_board_records",
+        "parameters": [
+          {
+            "name": "x-operator-csrf",
+            "in": "header",
+            "description": "Required for cookie-authenticated mutations; omit when using bearer authentication.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BoardScope"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "string"
+                    },
+                    "propertyNames": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "x-operator-scope": "read",
+        "x-operator-capability": "tickets:read"
+      }
+    },
+    "/api/v1/workflows/recipes": {
+      "get": {
+        "tags": [
+          "Tickets"
+        ],
+        "operationId": "workflow_recipes",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "$ref": "#/components/schemas/WorkflowRecipe"
+                  },
+                  "propertyNames": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "x-operator-scope": "read",
+        "x-operator-capability": "issuetypes:read"
+      }
+    },
+    "/api/v1/workflows/recipes/{name}": {
+      "put": {
+        "tags": [
+          "Tickets"
+        ],
+        "operationId": "workflow_recipe_save",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "x-operator-csrf",
+            "in": "header",
+            "description": "Required for cookie-authenticated mutations; omit when using bearer authentication.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkflowRecipe"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "x-operator-capability": "issuetypes:create",
+        "x-operator-scope": "write"
+      }
+    },
+    "/api/v1/workflows/records": {
+      "post": {
+        "tags": [
+          "Tickets"
+        ],
+        "operationId": "workflow_parse_records",
+        "parameters": [
+          {
+            "name": "x-operator-csrf",
+            "in": "header",
+            "description": "Required for cookie-authenticated mutations; omit when using bearer authentication.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordImport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "string"
+                    },
+                    "propertyNames": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "x-operator-scope": "read",
+        "x-operator-capability": "issuetypes:read"
+      }
+    },
+    "/api/v1/workflows/sample": {
+      "post": {
+        "tags": [
+          "Issue Types"
+        ],
+        "operationId": "workflow_sample",
+        "parameters": [
+          {
+            "name": "x-operator-csrf",
+            "in": "header",
+            "description": "Required for cookie-authenticated mutations; omit when using bearer authentication.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkflowSample"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "x-operator-scope": "read",
+        "x-operator-capability": "issuetypes:read"
       }
     },
     "/livez": {
@@ -8812,6 +9355,39 @@
           }
         }
       },
+      "AttachDestination": {
+        "type": "object",
+        "required": [
+          "path"
+        ],
+        "properties": {
+          "authority": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "path": {
+            "type": "string"
+          }
+        }
+      },
+      "AttachReference": {
+        "type": "object",
+        "required": [
+          "reference",
+          "destination"
+        ],
+        "properties": {
+          "destination": {
+            "$ref": "#/components/schemas/AttachDestination"
+          },
+          "reference": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "Attention": {
         "type": "object",
         "description": "Attention nudge for an agent",
@@ -8847,6 +9423,15 @@
           "idle"
         ]
       },
+      "BTreeMap": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "string"
+        },
+        "propertyNames": {
+          "type": "string"
+        }
+      },
       "BatchCreated": {
         "type": "object",
         "description": "Result of creating a batch.",
@@ -8880,6 +9465,12 @@
           "template"
         ],
         "properties": {
+          "collection": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "depends_on": {
             "type": "array",
             "items": {
@@ -8926,15 +9517,29 @@
           "tickets",
           "waves",
           "errors",
-          "valid"
+          "valid",
+          "confirmation",
+          "previously_created"
         ],
         "properties": {
+          "confirmation": {
+            "type": "string"
+          },
           "errors": {
             "type": "array",
             "items": {
               "type": "string"
             },
             "description": "Batch-wide errors (cycles, unknown campaign)."
+          },
+          "previously_created": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
           },
           "tickets": {
             "type": "array",
@@ -8960,14 +9565,37 @@
       "BatchRequest": {
         "type": "object",
         "description": "A batch of tickets, optionally created inside a campaign.",
-        "required": [
-          "tickets"
-        ],
         "properties": {
+          "board": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BoardSelection"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "campaign": {
             "type": [
               "string",
               "null"
+            ]
+          },
+          "confirmation": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "dataset": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/WorkflowDataset"
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "tickets": {
@@ -9074,6 +9702,71 @@
         ],
         "description": "Why a pending member is not launching."
       },
+      "BoardMapping": {
+        "type": "object",
+        "required": [
+          "scope",
+          "recipe"
+        ],
+        "properties": {
+          "recipe": {
+            "$ref": "#/components/schemas/WorkflowRecipe"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/BoardScope"
+          }
+        }
+      },
+      "BoardScope": {
+        "type": "object",
+        "required": [
+          "provider",
+          "instance",
+          "project"
+        ],
+        "properties": {
+          "instance": {
+            "type": "string"
+          },
+          "project": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          }
+        }
+      },
+      "BoardSelection": {
+        "type": "object",
+        "required": [
+          "scope",
+          "recipe",
+          "issue_ids"
+        ],
+        "properties": {
+          "issue_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "recipe": {
+            "$ref": "#/components/schemas/WorkflowRecipe"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/BoardScope"
+          },
+          "status_writers": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          }
+        }
+      },
       "BootstrapState": {
         "type": "string",
         "description": "Where the deployment sits in the one-time admin-creation sequence.",
@@ -9091,6 +9784,10 @@
           "requires_temporary_password"
         ],
         "properties": {
+          "oidc_only": {
+            "type": "boolean",
+            "description": "Hosted interactive sign-in requires an assigned OIDC account."
+          },
           "requires_temporary_password": {
             "type": "boolean",
             "description": "Whether a temporary password was supplied out of band (a mounted\nbootstrap secret). When true, submission must present it."
@@ -9945,6 +10642,24 @@
           "terminal_name"
         ],
         "properties": {
+          "action": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TerminalAction",
+                "description": "Structured operation understood by the editor."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "authority": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Remote workspace authority for this agent."
+          },
           "command": {
             "type": [
               "string",
@@ -10620,7 +11335,7 @@
           },
           "subject": {
             "type": "string",
-            "description": "Account name - always `admin`, the single human account."
+            "description": "Authenticated subject in the current deployment."
           }
         }
       },
@@ -11012,7 +11727,7 @@
             "items": {
               "$ref": "#/components/schemas/Scope"
             },
-            "description": "Scopes requested. IDE clients request all four, because such a client\nacts as the human admin."
+            "description": "Requested scopes. Hosted clients also require the approving account grants."
           }
         }
       },
@@ -11541,6 +12256,7 @@
       "GitProviderOnboardingResponse": {
         "type": "object",
         "required": [
+          "host",
           "slug",
           "label",
           "docs_url",
@@ -11563,6 +12279,10 @@
           "docs_url": {
             "type": "string"
           },
+          "host": {
+            "type": "string",
+            "description": "Effective origin for provider authentication."
+          },
           "label": {
             "type": "string"
           },
@@ -11580,6 +12300,50 @@
               "string",
               "null"
             ]
+          }
+        }
+      },
+      "GitStatusResponse": {
+        "type": "object",
+        "required": [
+          "enabled_providers",
+          "token_present",
+          "branch_format",
+          "use_worktrees"
+        ],
+        "properties": {
+          "branch_format": {
+            "type": "string"
+          },
+          "enabled_providers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "host": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "provider": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "token_env": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "token_present": {
+            "type": "boolean"
+          },
+          "use_worktrees": {
+            "type": "boolean"
           }
         }
       },
@@ -11908,6 +12672,27 @@
           "intel",
           "apple",
           "other"
+        ]
+      },
+      "GroupReview": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/RecipeStage"
+          },
+          {
+            "type": "object",
+            "required": [
+              "group_by"
+            ],
+            "properties": {
+              "group_by": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
         ]
       },
       "HealthResponse": {
@@ -12665,6 +13450,14 @@
           "recent_login_required",
           "premium_required",
           "permissions_required"
+        ]
+      },
+      "LabelPolicy": {
+        "type": "string",
+        "enum": [
+          "review",
+          "skip",
+          "use_selected"
         ]
       },
       "LaunchCampaignRequest": {
@@ -14162,6 +14955,8 @@
           "template",
           "filename_stem",
           "depends_on",
+          "markdown",
+          "values",
           "errors"
         ],
         "properties": {
@@ -14186,17 +14981,36 @@
             "type": "string",
             "description": "Allocated id; empty when the template is unknown."
           },
+          "markdown": {
+            "type": "string"
+          },
           "ref": {
             "type": "string"
           },
+          "source_record": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "template": {
             "type": "string"
+          },
+          "values": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
           }
         }
       },
       "PremiumFeature": {
         "type": "string",
         "enum": [
+          "hosted_server",
           "remote_targets",
           "campaigns",
           "oidc_connections",
@@ -14556,6 +15370,44 @@
           }
         }
       },
+      "RecipeStage": {
+        "type": "object",
+        "required": [
+          "name",
+          "workflow"
+        ],
+        "properties": {
+          "columns": {
+            "$ref": "#/components/schemas/BTreeMap"
+          },
+          "depends_on": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "name": {
+            "type": "string"
+          },
+          "shared": {
+            "$ref": "#/components/schemas/BTreeMap"
+          },
+          "workflow": {
+            "type": "string"
+          }
+        }
+      },
+      "RecordImport": {
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        }
+      },
       "RejectReviewRequest": {
         "type": "object",
         "description": "Request to reject an agent's review",
@@ -14628,6 +15480,14 @@
             "type": "boolean"
           }
         }
+      },
+      "ResumeTool": {
+        "type": "string",
+        "enum": [
+          "claude",
+          "codex",
+          "gemini"
+        ]
       },
       "ReviewResponse": {
         "type": "object",
@@ -15823,6 +16683,89 @@
           "metrics",
           "logs"
         ]
+      },
+      "TerminalAction": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "focus"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "session",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "tmux"
+                ]
+              },
+              "session": {
+                "type": "string"
+              },
+              "socket": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "session",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "zellij"
+                ]
+              },
+              "session": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "tool",
+              "session",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "resume"
+                ]
+              },
+              "session": {
+                "type": "string"
+              },
+              "tool": {
+                "$ref": "#/components/schemas/ResumeTool"
+              }
+            }
+          }
+        ],
+        "description": "A terminal operation with fixed executable and argument positions."
       },
       "TickReport": {
         "type": "object",
@@ -17036,6 +17979,24 @@
           }
         }
       },
+      "WorkflowDataset": {
+        "type": "object",
+        "required": [
+          "recipe",
+          "rows"
+        ],
+        "properties": {
+          "recipe": {
+            "$ref": "#/components/schemas/WorkflowRecipe"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BTreeMap"
+            }
+          }
+        }
+      },
       "WorkflowExportResponse": {
         "type": "object",
         "description": "Response for exporting a ticket to a Claude dynamic workflow (`.js`).",
@@ -17172,6 +18133,116 @@
           }
         }
       },
+      "WorkflowRecipe": {
+        "type": "object",
+        "description": "Reusable mapping from a named source to collection-qualified workflows.",
+        "required": [
+          "source",
+          "collection",
+          "key_columns",
+          "columns",
+          "shared",
+          "repeat"
+        ],
+        "properties": {
+          "collection": {
+            "type": "string"
+          },
+          "columns": {
+            "$ref": "#/components/schemas/BTreeMap"
+          },
+          "group_review": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/GroupReview",
+                "description": "One ticket per distinct group of submitted rows."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "include_legacy": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Include new variants when adopting an issue already imported by legacy sync."
+          },
+          "key_columns": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "repeat": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "shared": {
+            "$ref": "#/components/schemas/BTreeMap"
+          },
+          "source": {
+            "type": "string"
+          },
+          "stages": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/RecipeStage"
+            },
+            "description": "One ticket per stage for each row and repeat combination."
+          },
+          "unresolved_labels": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LabelPolicy",
+                "description": "Resolve board labels when set. Unmatched or ambiguous issues follow this policy."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "workflow": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "WorkflowSample": {
+        "type": "object",
+        "required": [
+          "definition",
+          "values"
+        ],
+        "properties": {
+          "definition": {
+            "$ref": "#/components/schemas/CreateIssueTypeRequest"
+          },
+          "values": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          }
+        }
+      },
       "WriteGitConfigRequest": {
         "type": "object",
         "required": [
@@ -17179,8 +18250,24 @@
           "token_env"
         ],
         "properties": {
+          "host": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Selected origin for host-bound native setup."
+          },
           "provider": {
             "type": "string"
+          },
+          "token": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "password",
+            "description": "Validate this credential before saving and adopt it for this session.",
+            "writeOnly": true
           },
           "token_env": {
             "type": "string"

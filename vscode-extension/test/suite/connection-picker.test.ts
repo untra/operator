@@ -1,105 +1,81 @@
 import * as assert from "node:assert";
 import * as sinon from "sinon";
 import * as vscode from "vscode";
-import { PICK_HERE, PICK_REMOTE, PICK_RUNNING } from "../../src/connection";
-import type { ConnectionPickerDeps } from "../../src/connection-picker";
+import { PICK_LOCAL, PICK_REMOTE } from "../../src/connection";
 import { runConnectionPicker } from "../../src/connection-picker";
 
-function deps(overrides: Partial<ConnectionPickerDeps> = {}): ConnectionPickerDeps & {
-  saved: string[];
-  signedIn: string[];
-  ranLocal: number;
-} {
-  const state = {
-    saved: [] as string[],
-    signedIn: [] as string[],
-    ranLocal: 0,
-  };
-  return {
-    get saved() {
-      return state.saved;
-    },
-    get signedIn() {
-      return state.signedIn;
-    },
-    get ranLocal() {
-      return state.ranLocal;
-    },
-    currentRemoteUrl: () => "",
-    discoverLocal: () => Promise.resolve("http://localhost:7008"),
-    probe: () => Promise.resolve("ok"),
-    saveLocal: () => {
-      state.saved.push("local");
-      return Promise.resolve();
-    },
-    saveRemote: (origin: string) => {
-      state.saved.push(origin);
-      return Promise.resolve();
-    },
-    markChosen: () => {
-      state.saved.push("chosen");
-      return Promise.resolve();
-    },
-    signIn: (url: string) => {
-      state.signedIn.push(url);
-      return Promise.resolve();
-    },
-    runLocal: () => {
-      state.ranLocal += 1;
-      return Promise.resolve();
-    },
-    ...overrides,
-  };
-}
-
 suite("runConnectionPicker()", () => {
+  const notices: {
+    showInformationMessage(message: string, ...options: unknown[]): Thenable<string | undefined>;
+  } = vscode.window;
+  const origin = "https://operator.example.com";
+  const saveOff = sinon.stub<[], Promise<void>>().resolves();
+  const saveLocal = sinon.stub<[], Promise<void>>().resolves();
+  const saveRemote = sinon.stub<[string, boolean], Promise<void>>().resolves();
+
   teardown(() => {
     sinon.restore();
+    saveOff.resetHistory();
+    saveLocal.resetHistory();
+    saveRemote.resetHistory();
   });
 
-  test("a reachable local Operator is saved without starting a binary", async () => {
-    const info = sinon.stub(vscode.window, "showInformationMessage") as sinon.SinonStub;
-    info.resolves(PICK_RUNNING);
-    const picker = deps();
-    await runConnectionPicker(picker);
-    assert.deepStrictEqual(picker.saved, ["local", "chosen"]);
-    assert.strictEqual(picker.ranLocal, 0);
-    assert.deepStrictEqual(picker.signedIn, []);
+  test("offers Local, Remote, and Off in the workspace picker", async () => {
+    const picker = sinon.stub(vscode.window, "showQuickPick").resolves({ label: PICK_LOCAL });
+    await runConnectionPicker({ saveOff, saveLocal, saveRemote });
+    const items = picker.firstCall.args[0];
+    assert.ok(!("then" in items));
+    assert.deepStrictEqual(
+      items.map((item) => item.label),
+      ["Local", "Remote", "Off"],
+    );
+    sinon.assert.calledOnce(saveLocal);
+    picker.resolves({ label: "Off" });
+    await runConnectionPicker({ saveOff, saveLocal, saveRemote });
+    sinon.assert.calledOnce(saveOff);
+    picker.resolves(undefined);
+    await runConnectionPicker({ saveOff, saveLocal, saveRemote });
+    sinon.assert.calledOnce(saveLocal);
+    sinon.assert.calledOnce(saveOff);
+    sinon.assert.notCalled(saveRemote);
   });
 
-  test("a missing local listener offers to run Operator for this folder", async () => {
-    const info = sinon.stub(vscode.window, "showInformationMessage") as sinon.SinonStub;
-    info.resolves(PICK_RUNNING);
-    const warning = sinon.stub(vscode.window, "showWarningMessage") as sinon.SinonStub;
-    warning.resolves(PICK_HERE);
-    const picker = deps({ probe: () => Promise.resolve("down") });
-    await runConnectionPicker(picker);
-    assert.deepStrictEqual(picker.saved, ["local", "chosen"]);
-    assert.strictEqual(picker.ranLocal, 1);
+  test("focuses the workspace mode and prefills its active remote origin", async () => {
+    const picker = sinon.stub(vscode.window, "showQuickPick").resolves(undefined);
+    const input = sinon.stub(vscode.window, "showInputBox").resolves(undefined);
+    const deps = { saveOff, saveLocal, saveRemote, userUrl: "https://other.example.com" };
+    for (const selection of [{ kind: "local" }, { kind: "hosted", origin }] as const) {
+      await runConnectionPicker({ ...deps, selection });
+      const items = picker.lastCall.args[0];
+      assert.ok(!("then" in items));
+      assert.equal(items[0]?.label, selection.kind === "local" ? PICK_LOCAL : PICK_REMOTE);
+      assert.equal(items[0]?.detail, "Current");
+    }
+    await runConnectionPicker({ ...deps, selection: { kind: "hosted", origin } }, PICK_REMOTE);
+    assert.equal(input.firstCall.args[0]?.value, origin);
+    sinon.assert.notCalled(saveRemote);
+    sinon.assert.notCalled(saveLocal);
   });
 
-  test("a remote origin is saved and sign-in runs when the server requires it", async () => {
-    const info = sinon.stub(vscode.window, "showInformationMessage") as sinon.SinonStub;
-    info.resolves(PICK_REMOTE);
-    sinon.stub(vscode.window, "showInputBox").resolves("https://operator.kube.untra.casa/");
-    const picker = deps({
-      probe: (url: string) => Promise.resolve(url.startsWith("https://") ? "auth" : "ok"),
-    });
-    await runConnectionPicker(picker);
-    assert.deepStrictEqual(picker.saved, ["https://operator.kube.untra.casa", "chosen"]);
-    assert.deepStrictEqual(picker.signedIn, ["https://operator.kube.untra.casa"]);
-    assert.strictEqual(picker.ranLocal, 0);
+  test("saves a normalized hosted origin", async () => {
+    sinon.stub(vscode.window, "showInputBox").resolves(`${origin}/`);
+    await runConnectionPicker({ saveOff, saveLocal, saveRemote }, PICK_REMOTE);
+    sinon.assert.calledOnceWithExactly(saveRemote, origin, false);
   });
 
-  test("an http address is not saved", async () => {
-    const info = sinon.stub(vscode.window, "showInformationMessage") as sinon.SinonStub;
-    info.resolves(PICK_REMOTE);
-    sinon.stub(vscode.window, "showInputBox").resolves("http://operator.kube.untra.casa");
-    const error = sinon.stub(vscode.window, "showErrorMessage") as sinon.SinonStub;
-    error.resolves(undefined);
-    const picker = deps();
-    await runConnectionPicker(picker);
-    assert.deepStrictEqual(picker.saved, []);
-    assert.strictEqual(error.calledOnce, true);
+  test("requires confirmation before saving a repository suggestion", async () => {
+    const show = sinon.stub(notices, "showInformationMessage").resolves(undefined);
+    await runConnectionPicker({ saveOff, saveLocal, saveRemote, suggestion: origin }, PICK_REMOTE);
+    sinon.assert.notCalled(saveRemote);
+
+    show.resolves("Use This Server");
+    await runConnectionPicker({ saveOff, saveLocal, saveRemote, suggestion: origin }, PICK_REMOTE);
+    sinon.assert.calledOnceWithExactly(saveRemote, origin, true);
+  });
+
+  test("refuses a malformed hosted origin", async () => {
+    sinon.stub(vscode.window, "showInputBox").resolves("http://operator.example.com");
+    await runConnectionPicker({ saveOff, saveLocal, saveRemote }, PICK_REMOTE);
+    sinon.assert.notCalled(saveRemote);
   });
 });

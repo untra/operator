@@ -8,11 +8,12 @@
  */
 
 import * as vscode from "vscode";
-import { CONNECTION_CHOSEN_STATE, effectiveMode, readConnectionSettings } from "./connection";
+import { resolveTicketsDirectory, resolveWorkingDirectory } from "./config-paths";
+import { currentConnection } from "./connection";
 import { guardRemoteCommand } from "./command-policy";
 import * as path from "node:path";
 import * as fs from "node:fs/promises";
-import { exec } from "node:child_process";
+import { exec, execFile } from "node:child_process";
 import { promisify } from "node:util";
 
 const execAsync = promisify(exec);
@@ -318,20 +319,19 @@ export async function validateWorkingDirectory(dirPath: string): Promise<boolean
 export async function initializeTicketsDirectory(
   workingDir: string,
   operatorPath?: string,
+  ticketsDir = path.join(workingDir, ".tickets"),
 ): Promise<boolean> {
-  const ticketsDir = path.join(workingDir, ".tickets");
-
   try {
     // Try using operator CLI if available
-    if (operatorPath) {
+    if (operatorPath && ticketsDir === path.join(workingDir, ".tickets")) {
       try {
-        await execAsync(`"${operatorPath}" setup --working-dir "${workingDir}"`);
+        await promisify(execFile)(operatorPath, ["setup", "--working-dir", workingDir]);
         // Ensure config.toml exists even if CLI didn't create it
         const configPath = path.join(ticketsDir, "operator", "config.toml");
         try {
           await fs.access(configPath);
         } catch {
-          await fs.writeFile(configPath, "", "utf-8");
+          await fs.writeFile(configPath, "[agents]\n", { flag: "wx" });
         }
         return true;
       } catch {
@@ -357,7 +357,7 @@ export async function initializeTicketsDirectory(
     try {
       await fs.access(configPath);
     } catch {
-      await fs.writeFile(configPath, "", "utf-8");
+      await fs.writeFile(configPath, "[agents]\n", { flag: "wx" });
     }
 
     return true;
@@ -373,42 +373,40 @@ export async function initializeTicketsDirectory(
 export async function updateWalkthroughContext(
   context: vscode.ExtensionContext,
 ): Promise<WalkthroughState> {
-  // Check working directory
-  const workingDirectory = context.globalState.get<string>("operator.workingDirectory");
+  const { selection, signal } = currentConnection();
+  const local = selection.kind === "local";
+  const workingDirectory = local
+    ? resolveWorkingDirectory() || context.globalState.get<string>("operator.workingDirectory")
+    : undefined;
   const workingDirectorySet = workingDirectory
     ? await validateWorkingDirectory(workingDirectory)
     : false;
 
   // Check kanban connection
-  const kanbanWorkspaces = await getKanbanWorkspaces();
+  const kanbanWorkspaces = local ? await getKanbanWorkspaces() : [];
   const kanbanConnected = kanbanWorkspaces.length > 0;
 
   // Check LLM tools
-  const installedLlmTools = await detectInstalledLlmTools();
+  const installedLlmTools = local ? await detectInstalledLlmTools() : [];
   const llmToolInstalled = installedLlmTools.length > 0;
 
-  const settings = readConnectionSettings(vscode.workspace.getConfiguration("operator"));
-  const remote = effectiveMode(settings.mode, settings.explicitApiUrl) === "remote";
-  const storedChosen = context.globalState.get<boolean>(CONNECTION_CHOSEN_STATE) === true;
-  const connectionChosen = storedChosen || workingDirectorySet || settings.mode === "remote";
-  if (connectionChosen && !storedChosen) {
-    await context.globalState.update(CONNECTION_CHOSEN_STATE, true);
+  if (!signal.aborted) {
+    await Promise.all([
+      vscode.commands.executeCommand(
+        "setContext",
+        "operator.workingDirectorySet",
+        workingDirectorySet,
+      ),
+      vscode.commands.executeCommand(
+        "setContext",
+        "operator.connectionChosen",
+        local || selection.kind === "hosted",
+      ),
+      vscode.commands.executeCommand("setContext", "operator.connectionMode", selection.kind),
+      vscode.commands.executeCommand("setContext", "operator.kanbanConnected", kanbanConnected),
+      vscode.commands.executeCommand("setContext", "operator.llmToolInstalled", llmToolInstalled),
+    ]);
   }
-
-  // Update context keys
-  await vscode.commands.executeCommand(
-    "setContext",
-    "operator.workingDirectorySet",
-    workingDirectorySet,
-  );
-  await vscode.commands.executeCommand("setContext", "operator.connectionChosen", connectionChosen);
-  await vscode.commands.executeCommand(
-    "setContext",
-    "operator.connectionMode",
-    remote ? "remote" : "local",
-  );
-  await vscode.commands.executeCommand("setContext", "operator.kanbanConnected", kanbanConnected);
-  await vscode.commands.executeCommand("setContext", "operator.llmToolInstalled", llmToolInstalled);
 
   const state: WalkthroughState = {
     workingDirectorySet,
@@ -455,23 +453,18 @@ export async function selectWorkingDirectory(
   }
 
   // Initialize .tickets structure
-  const initialized = await initializeTicketsDirectory(selectedPath, operatorPath);
+  const initialized = await initializeTicketsDirectory(
+    selectedPath,
+    operatorPath,
+    resolveTicketsDirectory(selectedPath),
+  );
   if (!initialized) {
     void vscode.window.showErrorMessage("Failed to initialize tickets directory structure");
     return;
   }
 
-  // Store in global state
-  await context.globalState.update("operator.workingDirectory", selectedPath);
-
-  // Persist to VS Code user settings for cross-workspace access
   const config = vscode.workspace.getConfiguration("operator");
-  await config.update("workingDirectory", selectedPath, vscode.ConfigurationTarget.Global);
-  await config.update(
-    "ticketsDir",
-    path.join(selectedPath, ".tickets"),
-    vscode.ConfigurationTarget.Global,
-  );
+  await config.update("workingDirectory", selectedPath, vscode.ConfigurationTarget.Workspace);
 
   // Update context
   await updateWalkthroughContext(context);
@@ -523,21 +516,15 @@ export {
   startKanbanOnboarding,
 } from "./kanban-onboarding";
 
-/**
- * Command: Detect LLM tools
- *
- * Scans PATH for installed LLM tools. If found, shows a modal with
- * per-tool "Configure" buttons that run `operator setup --llm-tool <tool>`.
- */
-export async function detectLlmTools(
-  context: vscode.ExtensionContext,
-  getOperatorPathFn?: (ctx: vscode.ExtensionContext) => Promise<string | undefined>,
-): Promise<void> {
+export async function detectLlmTools(context: vscode.ExtensionContext): Promise<void> {
   if (await guardRemoteCommand("operator.detectLlmTools", undefined)) {
     return;
   }
-
+  const { signal } = currentConnection();
   const tools = await detectInstalledLlmTools();
+  if (signal.aborted) {
+    return;
+  }
 
   if (tools.length === 0) {
     const choice = await vscode.window.showWarningMessage(
@@ -559,78 +546,20 @@ export async function detectLlmTools(
       );
     }
   } else {
-    // Build per-tool configure buttons
-    const buttons = tools.map((tool) => `Configure ${tool.name}`);
-    const toolList = tools.map((tool) => tool.name).join(", ");
-
-    const choice = await vscode.window.showInformationMessage(
-      `Detected LLM tools: ${toolList}`,
-      { modal: true },
-      ...buttons,
+    const tool = await vscode.window.showQuickPick(
+      tools.map(({ name }) => name),
+      {
+        title: "Choose the preferred LLM tool",
+        placeHolder: "Set the default tool for this Operator configuration",
+      },
     );
-
-    if (choice) {
-      // Extract tool name from "Configure <tool>"
-      const toolName = choice.replace("Configure ", "");
-      await configureLlmTool(context, toolName, getOperatorPathFn);
+    if (tool && !signal.aborted) {
+      await vscode.commands.executeCommand("operator.setDefaultLlm", tool);
     }
   }
 
-  await updateWalkthroughContext(context);
-}
-
-/**
- * Configure a single LLM tool via `operator setup --llm-tool <tool>`
- */
-async function configureLlmTool(
-  context: vscode.ExtensionContext,
-  tool: string,
-  getOperatorPathFn?: (ctx: vscode.ExtensionContext) => Promise<string | undefined>,
-): Promise<void> {
-  const operatorPath = getOperatorPathFn ? await getOperatorPathFn(context) : undefined;
-
-  if (!operatorPath) {
-    void vscode.window.showWarningMessage(
-      `Operator binary not found. Download it first to configure ${tool}.`,
-    );
-    return;
-  }
-
-  const workingDir =
-    vscode.workspace.getConfiguration("operator").get<string>("workingDirectory") ||
-    context.globalState.get<string>("operator.workingDirectory");
-
-  if (!workingDir) {
-    void vscode.window.showWarningMessage(
-      "Working directory not set. Select a working directory first.",
-    );
-    return;
-  }
-
-  // Check if operator config exists before trying to configure LLM tool
-  const configPath = path.join(workingDir, ".tickets", "operator", "config.toml");
-  try {
-    await fs.access(configPath);
-  } catch {
-    const choice = await vscode.window.showWarningMessage(
-      `Operator not yet configured in ${path.basename(workingDir)}. Run setup first?`,
-      "Run Setup",
-      "Cancel",
-    );
-    if (choice === "Run Setup") {
-      await vscode.commands.executeCommand("operator.runSetup");
-    }
-    return;
-  }
-
-  try {
-    await execAsync(
-      `"${operatorPath}" setup --llm-tool "${tool}" --working-dir "${workingDir}" --skip-llm-detection`,
-    );
-    void vscode.window.showInformationMessage(`Configured ${tool} successfully.`);
-  } catch (error) {
-    const msg = error instanceof Error ? error.message : "Unknown error";
-    void vscode.window.showErrorMessage(`Failed to configure ${tool}: ${msg}`);
+  if (!signal.aborted) {
+    await updateWalkthroughContext(context);
   }
 }
 

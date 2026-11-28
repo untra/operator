@@ -1,3 +1,4 @@
+import { openApiSpec } from "../../src/open-operator-ui";
 import * as assert from "node:assert";
 import * as sinon from "sinon";
 import * as vscode from "vscode";
@@ -11,7 +12,6 @@ import {
   normalizeFailureMessage,
   normalizeRemoteOrigin,
   resolveConnection,
-  swaggerUrl,
 } from "../../src/connection";
 
 suite("connection", () => {
@@ -119,13 +119,25 @@ suite("connection", () => {
         undefined,
       );
     });
+  });
 
-    test("swagger follows the saved origin", () => {
-      assert.strictEqual(
-        swaggerUrl("https://operator.kube.untra.casa"),
-        "https://operator.kube.untra.casa/swagger-ui",
-      );
-    });
+  test("opens the raw specification in the browser with local port forwarding", async () => {
+    const local = "http://127.0.0.1:7040";
+    const remote = "https://operator.example.com";
+    const forwarded = vscode.Uri.parse("https://forwarded.example.com/api-docs/openapi.json");
+    const map = sinon.stub(vscode.env, "asExternalUri").resolves(forwarded);
+    const open = sinon.stub(vscode.env, "openExternal").resolves(true);
+    try {
+      await openApiSpec(local);
+      assert.equal(map.firstCall.args[0].toString(), `${local}/api-docs/openapi.json`);
+      assert.equal(open.firstCall.args[0], forwarded);
+      await openApiSpec(remote);
+      assert.equal(open.secondCall.args[0].toString(), `${remote}/api-docs/openapi.json`);
+      sinon.assert.calledOnce(map);
+    } finally {
+      map.restore();
+      open.restore();
+    }
   });
 
   suite("approval and MCP", () => {

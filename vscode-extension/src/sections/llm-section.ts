@@ -49,7 +49,7 @@ export class LlmSection implements StatusSection {
     // Priority 2: Config TOML llm_tools.detected (may have model_aliases)
     if (toolDetails.length === 0) {
       const config = await ctx.readConfigToml();
-      const llmTools = config.llm_tools as Record<string, unknown> | undefined;
+      const llmTools = config?.llm_tools as Record<string, unknown> | undefined;
       const detectedArray = Array.isArray(llmTools?.detected)
         ? (llmTools.detected as Array<Record<string, unknown>>)
         : [];
@@ -84,7 +84,7 @@ export class LlmSection implements StatusSection {
 
     // Build legacy configDetected for backward compat
     const config = await ctx.readConfigToml();
-    const llmTools = config.llm_tools as Record<string, unknown> | undefined;
+    const llmTools = config?.llm_tools as Record<string, unknown> | undefined;
     const configDetected = Array.isArray(llmTools?.detected)
       ? (llmTools.detected as Array<string | { name: string; version?: string }>).map((entry) => {
           if (typeof entry === "string") {
@@ -107,7 +107,7 @@ export class LlmSection implements StatusSection {
     } catch {
       // API not available - fall back to config TOML
       const cfgForDefault = await ctx.readConfigToml();
-      const llmToolsCfg = cfgForDefault.llm_tools as Record<string, unknown> | undefined;
+      const llmToolsCfg = cfgForDefault?.llm_tools as Record<string, unknown> | undefined;
       if (typeof llmToolsCfg?.default_tool === "string") {
         defaultTool = llmToolsCfg.default_tool;
       }

@@ -49,7 +49,7 @@ function detectTools(): void {
   postMessage({ type: "detectLlmTools" });
 }
 
-function openOperatorUi(route: "issuetypes" | "projects"): void {
+function openOperatorUi(route: "issuetypes" | "projects" | "new-workflow"): void {
   postMessage({ type: "openOperatorUi", route });
 }
 

@@ -128,7 +128,7 @@ suite("Status Provider Test Suite", () => {
 
     const assertNewerTree = () => {
       const items = provider.getChildren();
-      assert.strictEqual(findChild(items, "Git")?.description, "Gitlab");
+      assert.strictEqual(findChild(items, "Git")?.description, "GitLab");
       const connections = findChild(items, "Connections");
       assert.ok(connections);
       assert.strictEqual(
@@ -150,7 +150,7 @@ suite("Status Provider Test Suite", () => {
   });
 
   suite("webhook status rendering", () => {
-    test("shows pass icon and Running description when webhook is running", async () => {
+    test("shows the webhook icon and running port when the webhook is active", async () => {
       const mockContext = createMockContext(sandbox, "/fake/working-dir");
       sandbox.stub(configPaths, "configFileExists").resolves(true);
       sandbox.stub(configPaths, "getResolvedConfigPath").returns("");
@@ -169,7 +169,7 @@ suite("Status Provider Test Suite", () => {
       assert.ok(webhook, "Should have Webhook item");
 
       const icon = webhook.iconPath as vscode.ThemeIcon;
-      assert.strictEqual(icon.id, "pass", "Webhook icon should be pass when running");
+      assert.strictEqual(icon.id, "operator-webhook");
       assert.ok(
         (webhook.description as string).includes("Running"),
         `Description "${webhook.description}" should contain "Running"`,
@@ -180,7 +180,7 @@ suite("Status Provider Test Suite", () => {
       );
     });
 
-    test("shows circle-slash icon and Stopped when webhook is not running", async () => {
+    test("shows the webhook icon and Stopped when the webhook is inactive", async () => {
       const mockContext = createMockContext(sandbox, "/fake/working-dir");
       sandbox.stub(configPaths, "configFileExists").resolves(true);
       sandbox.stub(configPaths, "getResolvedConfigPath").returns("");
@@ -203,11 +203,7 @@ suite("Status Provider Test Suite", () => {
       assert.ok(webhook, "Should have Webhook item");
 
       const icon = webhook.iconPath as vscode.ThemeIcon;
-      assert.strictEqual(
-        icon.id,
-        "circle-slash",
-        "Webhook icon should be circle-slash when stopped",
-      );
+      assert.strictEqual(icon.id, "operator-webhook");
       assert.strictEqual(webhook.description, "Stopped", 'Description should be "Stopped"');
     });
   });
@@ -272,7 +268,7 @@ suite("Status Provider Test Suite", () => {
   });
 
   suite("session wrapper item", () => {
-    test("shows pass icon with VS Code Terminal when wrapper defaults to vscode and webhook running", async () => {
+    test("shows Unknown when the config cannot be read", async () => {
       const mockContext = createMockContext(sandbox, "/fake/working-dir");
       sandbox.stub(configPaths, "configFileExists").resolves(true);
       sandbox.stub(configPaths, "getResolvedConfigPath").returns("");
@@ -290,13 +286,7 @@ suite("Status Provider Test Suite", () => {
       const wrapper = findChild(children, "Session Wrapper");
       assert.ok(wrapper, "Should have Session Wrapper item");
 
-      const icon = wrapper.iconPath as vscode.ThemeIcon;
-      assert.strictEqual(
-        icon.id,
-        "pass",
-        "Should show pass icon when vscode wrapper and webhook running",
-      );
-      assert.strictEqual(wrapper.description, "VS Code Terminal");
+      assert.strictEqual(wrapper.description, "Unknown");
     });
 
     test("identifies the configured CLI wrapper", async () => {
@@ -355,6 +345,82 @@ suite("Status Provider Test Suite", () => {
     });
   });
 
+  test("free profiles offer Explore Premium only under the final License section", async () => {
+    const client = apiClient.OperatorApiClient.prototype;
+    const license = sandbox.stub(client, "license").resolves({
+      status: "missing",
+      premium: false,
+      profile_id: "free",
+      terms: null,
+      purchase_url: null,
+    });
+    const targets = sandbox.stub(client, "listTargets");
+    const provider = new StatusTreeProvider(createMockContext(sandbox));
+    await provider.refresh();
+    const rows = provider.getChildren();
+    const last = rows.at(-1);
+    assert.ok(last);
+    assert.strictEqual(last.label, "License");
+    assert.strictEqual(last.description, "Free");
+    assert.strictEqual(
+      findChild(provider.getChildren(last), "Explore Premium")?.command?.command,
+      "operator.openLicense",
+    );
+    assert.ok(!findChild(rows, "Remote Targets"));
+    sinon.assert.calledOnce(license);
+    sinon.assert.notCalled(targets);
+  });
+  test("a local premium profile exposes empty target management before License, then hides it on expiry", async () => {
+    const api = apiClient.OperatorApiClient.prototype;
+    const license = sandbox.stub(api, "license");
+    const base = { profile_id: "local", terms: null, purchase_url: null };
+    license.onFirstCall().resolves({ ...base, status: "valid", premium: true });
+    license.onSecondCall().resolves({ ...base, status: "expired", premium: false });
+    license.onThirdCall().rejects(new Error("offline"));
+    const targets = sandbox.stub(api, "listTargets").resolves({ targets: [], total: 0 });
+    const entitlement = sandbox.spy();
+    const provider = new StatusTreeProvider(createMockContext(sandbox), entitlement);
+    await provider.refresh();
+    let rows = provider.getChildren();
+    assert.deepStrictEqual(getSectionLabels(rows).slice(-2), ["Remote Targets", "License"]);
+    assert.strictEqual(rows.at(-2)?.command?.command, "operator.openRemoteTargets");
+    await provider.refresh();
+    rows = provider.getChildren();
+    assert.ok(!findChild(rows, "Remote Targets"));
+    assert.strictEqual(rows.at(-1)?.description, "Expired");
+    await provider.refresh();
+    assert.strictEqual(provider.getChildren().at(-1)?.description, "License status unavailable");
+    assert.deepStrictEqual(entitlement.args, [[true], [false], [false]]);
+    sinon.assert.calledOnce(targets);
+    sinon.assert.calledThrice(license);
+  });
+
+  test("a late license from a cleared profile cannot expose premium features", async () => {
+    const api = apiClient.OperatorApiClient.prototype;
+    const pending = sinon.promise<Awaited<ReturnType<typeof api.license>>>();
+    const free = {
+      profile_id: "free",
+      terms: null,
+      purchase_url: null,
+      premium: false,
+      status: "missing",
+    } as const;
+    const license = sandbox.stub(api, "license");
+    license.onFirstCall().returns(pending);
+    license.onSecondCall().resolves(free);
+    const targets = sandbox.stub(api, "listTargets");
+    const publish = sandbox.spy();
+    const provider = new StatusTreeProvider(createMockContext(sandbox), publish);
+    const old = provider.refresh();
+    await Promise.resolve();
+    provider.clearConnection();
+    await provider.refresh();
+    await pending.resolve({ ...free, profile_id: "old", status: "valid", premium: true });
+    await old;
+    assert.ok(!findChild(provider.getChildren(), "Remote Targets"));
+    assert.ok(!publish.calledWith(true));
+    sinon.assert.notCalled(targets);
+  });
   suite("progressive disclosure", () => {
     test("tier 0: connection choice is available before setup", async () => {
       const mockContext = createMockContext(sandbox);
@@ -366,13 +432,7 @@ suite("Status Provider Test Suite", () => {
       await provider.setTicketsDir(tempDir);
 
       const labels = getSectionLabels(provider.getChildren());
-      assert.deepStrictEqual(labels, [
-        "Configuration",
-        "Connections",
-        "Workflow exports",
-        "Remote Targets",
-        "License",
-      ]);
+      assert.deepStrictEqual(labels, ["Configuration", "Connections", "License"]);
     });
 
     test("tier 1: Configuration + Connections when config ready but no connections", async () => {
@@ -385,13 +445,7 @@ suite("Status Provider Test Suite", () => {
       await provider.setTicketsDir(tempDir);
 
       const labels = getSectionLabels(provider.getChildren());
-      assert.deepStrictEqual(labels, [
-        "Configuration",
-        "Connections",
-        "Workflow exports",
-        "Remote Targets",
-        "License",
-      ]);
+      assert.deepStrictEqual(labels, ["Configuration", "Connections", "License"]);
     });
 
     test("tier 2: adds Kanban, LLM Tools, Model Servers, Git, Issue Types when connections ready", async () => {
@@ -412,10 +466,8 @@ suite("Status Provider Test Suite", () => {
         "LLM Tools",
         "Model Servers",
         "Git",
-        "Issue Types",
+        "Workflows",
         "Delegators",
-        "Workflow exports",
-        "Remote Targets",
         "License",
       ]);
     });
@@ -435,10 +487,7 @@ suite("Status Provider Test Suite", () => {
       await provider.setTicketsDir(tempDir);
 
       const labels = getSectionLabels(provider.getChildren());
-      assert.ok(
-        labels.includes("Issue Types"),
-        "Should include Issue Types when kanban configured",
-      );
+      assert.ok(labels.includes("Workflows"), "Should include Issue Types when kanban configured");
       assert.ok(
         !labels.includes("Managed Projects"),
         "Should not include Managed Projects when git not configured",
@@ -465,7 +514,7 @@ suite("Status Provider Test Suite", () => {
         "Should include Managed Projects when git configured",
       );
       assert.ok(
-        labels.includes("Issue Types"),
+        labels.includes("Workflows"),
         "Issue Types stays visible with no kanban config: the built-in board keeps Kanban green",
       );
     });
@@ -495,11 +544,9 @@ suite("Status Provider Test Suite", () => {
         "LLM Tools",
         "Model Servers",
         "Git",
-        "Issue Types",
+        "Workflows",
         "Delegators",
         "Managed Projects",
-        "Workflow exports",
-        "Remote Targets",
         "License",
       ]);
     });
@@ -523,7 +570,7 @@ suite("Status Provider Test Suite", () => {
       const labels = getSectionLabels(provider.getChildren());
       assert.deepStrictEqual(
         labels,
-        ["Configuration", "Connections", "Workflow exports", "Remote Targets", "License"],
+        ["Configuration", "Connections", "License"],
         "Should only show tier 0+1 plus the prerequisite-free sections when connections not ready",
       );
     });

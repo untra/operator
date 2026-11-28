@@ -19,7 +19,12 @@ import { StatusTreeProvider, StatusItem } from "./status-provider";
 import { LaunchManager } from "./launch-manager";
 import { IssueTypeService } from "./issuetype-service";
 import type { TicketInfo } from "./types";
-import { OperatorApiClient, discoverApiUrl, discoverLocalApiUrl } from "./api-client";
+import {
+  OperatorApiClient,
+  discoverApiUrl,
+  discoverLocalApiUrl,
+  localProfileId,
+} from "./api-client";
 import { assessConnection } from "./connection-assessment";
 import {
   APPROVED_WORKSPACE_ORIGIN,
@@ -78,10 +83,17 @@ import {
   updateWalkthroughContext,
   initializeTicketsDirectory,
 } from "./walkthrough";
-import { startGitOnboarding, onboardGitHub, onboardGitLab } from "./git-onboarding";
+import { startGitOnboarding } from "./git-onboarding";
 import { ConfigPanel } from "./config-panel";
 import { createTicketsFromSelection } from "./workflow-import";
-import { openOperatorUi } from "./open-operator-ui";
+import {
+  WorkflowItem,
+  showWorkflowActions,
+  runWorkflowAction,
+  workflowActionItems,
+  type WorkflowIdentity,
+} from "./workflow-actions";
+import { openApiSpec, openOperatorUi } from "./open-operator-ui";
 import { CampaignTreeProvider, type CampaignNode } from "./campaign-provider";
 import { routeOperatorUri } from "./uri-handler";
 import {
@@ -390,6 +402,9 @@ async function startWebhookServer(ctx: CommandContext): Promise<void> {
       await startLocalWebhookServer(ctx, signal);
     }
   });
+  if (!signal.aborted && ctx.webhookServer.isRunning()) {
+    await ctx.statusProvider.refresh();
+  }
 }
 
 async function startLocalWebhookServer(ctx: CommandContext, signal: AbortSignal): Promise<void> {
@@ -1021,10 +1036,10 @@ async function showCreateMenu(ctx: CommandContext): Promise<void> {
       }
       break;
     case "issuetype":
-      await openOperatorUi(ctx.getCurrentTicketsDir(), "new-workflow");
+      await vscode.commands.executeCommand("operator.createWorkflow");
       break;
     case "create-tickets":
-      await openOperatorUi(ctx.getCurrentTicketsDir(), "create-tickets");
+      await vscode.commands.executeCommand("operator.createTicket");
       break;
     case "project":
       // Projects are browsed/assessed in the hosted Operator UI.
@@ -1075,11 +1090,14 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
   // Initialize issue type service (constructor is safe - no network calls)
   const issueTypeService = new IssueTypeService(outputChannel);
-  const statusProvider = new StatusTreeProvider(context);
+  const campaignProvider = new CampaignTreeProvider();
+  const statusProvider = new StatusTreeProvider(context, (premium) => {
+    campaignProvider.setPremium(premium);
+    void vscode.commands.executeCommand("setContext", "operator.premium", premium);
+  });
   const inProgressProvider = new TicketTreeProvider("in-progress", issueTypeService);
   const queueProvider = new TicketTreeProvider("queue", issueTypeService);
   const completedProvider = new TicketTreeProvider("completed", issueTypeService);
-  const campaignProvider = new CampaignTreeProvider();
 
   const statusTreeView = vscode.window.createTreeView("operator-status", {
     treeDataProvider: statusProvider,
@@ -1192,6 +1210,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
   const transitions = new SerialQueue();
   let initialized = false;
+  let activeProfileId: string | undefined;
 
   let watcher: vscode.FileSystemWatcher | undefined;
   let sessionWatcher: vscode.FileSystemWatcher | undefined;
@@ -1296,10 +1315,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
           sessionWatcher?.dispose();
           sessionWatcher = undefined;
           currentTicketsDir = dir;
-          await ctx.setTicketsDir(dir);
-          if (signal.aborted) {
-            return;
-          }
           if (dir) {
             watcher = vscode.workspace.createFileSystemWatcher(
               new vscode.RelativePattern(dir, "**/*.md"),
@@ -1335,7 +1350,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         return;
       }
       const localOriginChanged = !!currentConnection().origin && currentConnection().origin !== url;
-      if (localOriginChanged || (!changed && directoryChanged)) {
+      const profileId = next.kind === "local" ? localProfileId(url) : undefined;
+      const profileChanged = profileId !== activeProfileId;
+      activeProfileId = profileId;
+      const attachmentChanged =
+        localOriginChanged || (!changed && (directoryChanged || profileChanged));
+      if (attachmentChanged) {
         resetConnection(next);
         ctx.attachedServer = undefined;
         ticketApiClients(undefined);
@@ -1350,13 +1370,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         if (replacement.aborted) {
           return;
         }
-        await ctx.setTicketsDir(currentTicketsDir);
-        if (replacement.aborted) {
-          return;
-        }
       }
       setConnectionOrigin(url);
       const active = currentConnection().signal;
+      const attachDirectory = next.kind === "local" && (changed || attachmentChanged);
+      if (attachDirectory) {
+        credentials.setTicketsDir(currentTicketsDir);
+      }
       const client = new OperatorApiClient(url);
       const status = await assessConnection(next, url, currentTicketsDir, context);
       if (active.aborted) {
@@ -1370,7 +1390,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
       ticketApiClients(ctx.attachedServer ? client : undefined);
       issueTypeService.setBaseUrl(ctx.attachedServer ? url : "");
-      if (next.kind === "local" && (allowStartup || localOriginChanged || directoryChanged)) {
+      if (attachDirectory) {
+        await ctx.setTicketsDir(currentTicketsDir);
+        if (active.aborted) {
+          return;
+        }
+      }
+      if (next.kind === "local" && (allowStartup || attachmentChanged || directoryChanged)) {
         const hasConfig = await configFileExists(ctx.getCurrentTicketsDir());
         if (hasConfig && !active.aborted) {
           await ctx.listenerQueue.run(async () => {
@@ -1445,6 +1471,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     await runConnectionPicker(
       {
         ...readConnectionInputs(context),
+        selection: currentConnection().selection,
         saveOff: () => saveWorkspaceChoice({ kind: "off" }),
         saveLocal: () => saveWorkspaceChoice({ kind: "local" }),
         saveRemote: async (origin, suggested) => {
@@ -1463,13 +1490,16 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
   const campaignCtx: CampaignCommandContext = {
     getCurrentTicketsDir: () => currentTicketsDir,
-    refreshCampaigns: () => campaignProvider.refresh(),
+    refreshCampaigns: async () => {
+      await statusProvider.refresh();
+      await campaignProvider.refresh();
+    },
   };
 
   // Register all commands BEFORE any async work - ensures commands are
   // always available even if network/API initialization fails.
   context.subscriptions.push(
-    vscode.commands.registerCommand("operator.refreshCampaigns", () => campaignProvider.refresh()),
+    vscode.commands.registerCommand("operator.refreshCampaigns", campaignCtx.refreshCampaigns),
     vscode.commands.registerCommand("operator.launchCampaign", (node?: CampaignNode) =>
       launchCampaignCommand(campaignCtx, node),
     ),
@@ -1566,14 +1596,14 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         await startKanbanOnboarding(ctx.extensionContext);
       }
     }),
-    vscode.commands.registerCommand("operator.startGitOnboarding", () =>
-      startGitOnboarding().then(() => ctx.refreshAllProviders()),
+    vscode.commands.registerCommand("operator.startGitOnboarding", (slug?: string) =>
+      startGitOnboarding(slug).then(() => ctx.refreshAllProviders()),
     ),
     vscode.commands.registerCommand("operator.configureGitHub", () =>
-      onboardGitHub().then(() => ctx.refreshAllProviders()),
+      startGitOnboarding("github").then(() => ctx.refreshAllProviders()),
     ),
     vscode.commands.registerCommand("operator.configureGitLab", () =>
-      onboardGitLab().then(() => ctx.refreshAllProviders()),
+      startGitOnboarding("gitlab").then(() => ctx.refreshAllProviders()),
     ),
     vscode.commands.registerCommand("operator.createTicketsFromSelection", () =>
       createTicketsFromSelection(ctx.getCurrentTicketsDir()),
@@ -1636,9 +1666,17 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       return undefined;
     }),
     vscode.commands.registerCommand("operator.cancelApproval", () => pendingApproval()?.cancel()),
-    vscode.commands.registerCommand("operator.disconnectWorkspace", () =>
-      saveWorkspaceChoice({ kind: "off" }),
-    ),
+    vscode.commands.registerCommand("operator.disconnectWorkspace", async () => {
+      const disconnect = "Disconnect";
+      const choice = await vscode.window.showWarningMessage(
+        "Disconnect Operator from this workspace?",
+        { modal: true },
+        disconnect,
+      );
+      if (choice === disconnect) {
+        await saveWorkspaceChoice({ kind: "off" });
+      }
+    }),
     vscode.commands.registerCommand("operator.signIn", signInToCurrent),
     vscode.commands.registerCommand("operator.signOut", async () => {
       const { origin, signal } = currentConnection();
@@ -1658,6 +1696,49 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     }),
     // Link out to the daemon-hosted Operator UI (Simple Browser) for the
     // operational surfaces the extension webview no longer reimplements.
+    vscode.commands.registerCommand("operator.createTicket", async () => {
+      const dir = ctx.getCurrentTicketsDir();
+      if (!(await guardRemoteCommand("operator.createTicket", dir))) {
+        await openOperatorUi(dir, "create-tickets");
+      }
+    }),
+    vscode.commands.registerCommand("operator.createWorkflow", async () => {
+      const dir = ctx.getCurrentTicketsDir();
+      if (!(await guardRemoteCommand("operator.createWorkflow", dir))) {
+        await openOperatorUi(dir, "new-workflow");
+      }
+    }),
+    vscode.commands.registerCommand(
+      "operator.workflowActions",
+      (workflow: WorkflowIdentity, online: boolean) =>
+        showWorkflowActions(
+          workflow,
+          online && Boolean(currentConnection().assessment?.connected),
+          ctx.getCurrentTicketsDir(),
+        ),
+    ),
+    vscode.commands.registerCommand("operator.createTicketFromWorkflow", (item?: WorkflowItem) => {
+      if (item instanceof WorkflowItem) {
+        const [action] = workflowActionItems(
+          item.workflow,
+          item.online && Boolean(currentConnection().assessment?.connected),
+        );
+        if (action) {
+          return runWorkflowAction(action, ctx.getCurrentTicketsDir());
+        }
+      }
+      return undefined;
+    }),
+    vscode.commands.registerCommand("operator.openApiSpec", () => {
+      const { origin, assessment } = currentConnection();
+      if (origin && assessment?.connected) {
+        return openApiSpec(origin);
+      }
+      void vscode.window.showInformationMessage(
+        "Connect to Operator to open the OpenAPI specification.",
+      );
+      return undefined;
+    }),
     vscode.commands.registerCommand("operator.openUi", () =>
       openOperatorUi(ctx.getCurrentTicketsDir(), "dashboard"),
     ),
@@ -1696,7 +1777,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     ),
     vscode.commands.registerCommand("operator.startWebhookServer", () => startWebhookServer(ctx)),
     vscode.commands.registerCommand("operator.connectMcpServer", () =>
-      connectMcpServer(ctx.getCurrentTicketsDir()),
+      connectMcpServer(ctx.getCurrentTicketsDir(), () => ctx.statusProvider.refresh()),
     ),
     // ABXY navigation commands for status panel - registered last but still before async init
     vscode.commands.registerCommand("operator.statusSpecialAction", () => {

@@ -62,6 +62,45 @@ suite("ConnectionsSection", () => {
     await fs.rm(tempDir, { recursive: true, force: true });
   });
 
+  test("connection rows keep their service icons as availability changes", async () => {
+    const origin = "http://localhost:7008";
+    resetConnection({ kind: "local" });
+    setConnectionOrigin(origin);
+    const ctx = context(tempDir, true);
+    const section = new ConnectionsSection();
+    fetchStub.resolves(new Response("", { headers: { "content-type": "text/html" } }));
+    sinon.stub(mcpConnect, "fetchMcpDescriptor").rejects();
+    for (const connected of [false, true]) {
+      setConnectionAssessment({ connected, url: origin });
+      ctx.webhookServer = { isRunning: () => connected, getPort: () => 7009 };
+      await section.check(ctx);
+      const rows = section.getChildren(ctx);
+      const row = (label: string) => rows.find((item) => item.label === label);
+      assert.equal(row("Choose Connection")?.description, "Local");
+      assert.equal(row("Session Wrapper")?.description, "tmux (default)");
+      assert.equal(
+        row("Webhook")?.command?.command,
+        connected ? "workbench.action.openSettings" : "operator.startWebhookServer",
+      );
+      if (connected) {
+        assert.deepEqual(row("Webhook")?.command?.arguments, ["operator.webhookPort"]);
+        assert.equal(row("API")?.command?.command, "operator.openApiSpec");
+        assert.equal(row("Web UI")?.command?.command, "operator.openUi");
+        assert.equal(section.getTopLevelItem(ctx).description, "API and webhook connected");
+      }
+      for (const [label, id] of Object.entries({
+        API: "operator-openapi",
+        "Web UI": "device-desktop",
+        Webhook: "operator-webhook",
+        MCP: "operator-mcp",
+      })) {
+        const icon = row(label)?.iconPath;
+        assert.ok(icon instanceof vscode.ThemeIcon, label);
+        assert.equal(icon.id, id);
+      }
+    }
+  });
+
   test("a failed MCP probe clears the previous registration", async () => {
     const origin = "https://operator.example.com";
     resetConnection({ kind: "hosted", origin });
@@ -95,9 +134,76 @@ suite("ConnectionsSection", () => {
     await section.check(ctx);
     const rows = section.getChildren(ctx);
     const mcp = rows.find((item) => item.label === "MCP");
-    assert.strictEqual(mcp?.command?.title, "Connect MCP Server");
-    assert.strictEqual((mcp.iconPath as vscode.ThemeIcon).id, "plug");
+    assert.strictEqual(mcp?.description, "Couldn't check");
+    assert.strictEqual(mcp?.command?.command, "operator.retryConnection");
+    assert.strictEqual((mcp.iconPath as vscode.ThemeIcon).id, "operator-mcp");
     assert.strictEqual(rows.find((item) => item.label === "API")?.description, origin);
+  });
+
+  test("checks the web UI independently of hosted Cursor registration", async () => {
+    const origin = "https://operator.example.com";
+    resetConnection({ kind: "hosted", origin });
+    setConnectionOrigin(origin);
+    setConnectionAssessment({ connected: true, url: origin });
+    sinon.stub(mcpConnect, "detectHostApp").returns("cursor");
+    const descriptor = sinon.stub(mcpConnect, "fetchMcpDescriptor");
+    const section = new ConnectionsSection();
+    const ctx = context(undefined, true);
+    for (const [body, status, expected, clickable] of [
+      ["operator:placeholder", 200, "Placeholder", false],
+      ["", 404, "Not available", false],
+      ["<title>Sign in</title>", 200, "Couldn't verify Web UI", true],
+    ] as const) {
+      fetchStub.resolves(new Response(body, { status, headers: { "content-type": "text/html" } }));
+      await section.check(ctx);
+      const rows = section.getChildren(ctx);
+      const web = rows.find((row) => row.label === "Web UI");
+      assert.equal(web?.description, expected);
+      assert.equal(web?.command?.command, clickable ? "operator.openUi" : undefined);
+      const mcp = rows.find((row) => row.label === "MCP");
+      assert.equal(mcp?.description, "Unsupported in Cursor");
+      assert.equal(mcp?.command, undefined);
+    }
+    sinon.assert.notCalled(descriptor);
+  });
+
+  test("bounds an unresponsive dashboard probe", async () => {
+    const origin = "https://operator.example.com";
+    resetConnection({ kind: "hosted", origin });
+    setConnectionOrigin(origin);
+    setConnectionAssessment({ connected: true, url: origin });
+    sinon.stub(mcpConnect, "fetchMcpDescriptor").rejects();
+    fetchStub.callsFake(
+      (_url: string, init: { signal: AbortSignal }) =>
+        new Promise((_resolve, reject) =>
+          init.signal.addEventListener("abort", () => reject(new Error("Timeout"))),
+        ),
+    );
+    const section = new ConnectionsSection();
+    const ctx = context(undefined, true);
+    await section.check(ctx);
+    const web = section.getChildren(ctx).find((row) => row.label === "Web UI");
+    assert.equal(web?.description, "Couldn't verify Web UI");
+    assert.equal(web?.command?.command, "operator.openUi");
+  });
+
+  test("a responding hosted server offers retry after a failed session check", async () => {
+    const origin = "https://operator.example.com";
+    resetConnection({ kind: "hosted", origin });
+    setConnectionOrigin(origin);
+    fetchStub.callsFake((url: string) =>
+      Promise.resolve(
+        url.endsWith("/livez") ? new Response("ok") : new Response("", { status: 500 }),
+      ),
+    );
+    const section = new ConnectionsSection();
+    const ctx = context(undefined, true);
+    await section.check(ctx);
+    const api = section.getChildren(ctx).find((row) => row.label === "API");
+    assert.equal(api?.description, "Server responded \u00b7 check failed");
+    assert.ok(typeof api?.tooltip === "string");
+    assert.match(api.tooltip, /session.*500/i);
+    assert.equal(api?.command?.command, "operator.retryConnection");
   });
 
   test("renders the checked selection until the next check completes", async () => {
@@ -219,7 +325,7 @@ suite("ConnectionsSection", () => {
         );
       }
       return Promise.resolve(
-        new Response("<html></html>", {
+        new Response('<title>Operator</title><div id="root"></div>', {
           status: 200,
           headers: { "content-type": "text/html" },
         }),
@@ -236,8 +342,11 @@ suite("ConnectionsSection", () => {
       "remote mode does not offer a download",
     );
     const version = children.find((item) => item.label === "Operator");
-    const swagger = version?.command?.arguments?.[0] as vscode.Uri | undefined;
-    assert.strictEqual(swagger?.toString(), "https://operator.kube.untra.casa/swagger-ui");
+    assert.equal(version?.command, undefined);
+    assert.equal(
+      children.find((item) => item.label === "Choose Connection")?.description,
+      "Remote",
+    );
     const web = children.find((item) => item.label === "Web UI");
     assert.strictEqual(web?.description, "https://operator.kube.untra.casa");
     const api = children.find((item) => item.label === "API");

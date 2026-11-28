@@ -1,6 +1,6 @@
+import { kanban as sectionMeta } from "../sectionMeta";
 import React, { useCallback, useState } from "react";
 import { SectionHeader } from "../SectionHeader";
-import { LinkOutCard } from "../LinkOutCard";
 import { ProviderCard } from "../kanban/ProviderCard";
 import { useStableKeys } from "../../hooks/useStableKeys";
 import type {
@@ -63,11 +63,7 @@ export function KanbanProvidersSection({
 
   return (
     <div className="op-mb-4">
-      <SectionHeader id="section-kanban" title="Kanban Providers" />
-      <p className="op-body1 op-text-secondary op-mb-1">
-        Configure kanban board integrations for ticket management. For more details see the{" "}
-        <a href="https://operator.untra.io/getting-started/kanban/">kanban documentation</a>
-      </p>
+      <SectionHeader meta={sectionMeta} />
 
       <div className="op-col op-gap-3">
         <SelectInput label="Add provider" value={provider} onChange={selectProvider}>
@@ -147,18 +143,6 @@ export function KanbanProvidersSection({
           />
         ))}
       </div>
-
-      {/* Issue types & collections now live in the hosted Operator UI */}
-      {apiReachable && (
-        <div className="op-mt-3">
-          <LinkOutCard
-            id="section-issuetypes"
-            title="Issue Types & Collections"
-            description="Create and manage issue types and collections in the Operator UI."
-            onOpen={handleOpenIssueTypes}
-          />
-        </div>
-      )}
     </div>
   );
 }

@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { IssueTypesView } from "@operator/webcomponents";
 import { useApiQuery } from "../api";
 import { issueTypeDocumentQuery, issueTypeQuery, issueTypesQuery } from "../api/definitions";
@@ -8,7 +8,8 @@ import { CONCEPTS } from "../concepts";
 const ISSUE_TYPES = CONCEPTS.issuetypes;
 
 export function IssueTypesPage() {
-  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [params] = useSearchParams();
+  const [selectedKey, setSelectedKey] = useState(() => params.get("key"));
   const [view, setView] = useState<"steps" | "graph">("steps");
   const list = useApiQuery(issueTypesQuery());
   const detail = useApiQuery(issueTypeQuery(selectedKey ?? ""), { enabled: Boolean(selectedKey) });

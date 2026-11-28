@@ -1,3 +1,4 @@
+import { primary as sectionMeta } from "../sectionMeta";
 import React, { useCallback } from "react";
 import { Button, TextInput } from "../primitives";
 import { SectionHeader } from "../SectionHeader";
@@ -27,12 +28,7 @@ export function PrimaryConfigSection({
   );
   return (
     <div className="op-mb-4">
-      <SectionHeader id="section-primary" title="Workspace Configuration" />
-      <p className="op-body1 op-text-secondary op-mb-1">
-        These are settings for <b>Operator!</b> configuration for the VS Code extension. For more
-        details see the{" "}
-        <a href="https://operator.untra.io/configuration/">configuration documentation</a>
-      </p>
+      <SectionHeader meta={sectionMeta} />
 
       <div className="op-mb-2">
         <div className="op-folder-picker">

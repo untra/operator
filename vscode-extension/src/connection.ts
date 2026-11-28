@@ -96,11 +96,6 @@ export function serverOrigin(apiUrl: string): string | undefined {
   }
 }
 
-export function swaggerUrl(apiUrl: string): string | undefined {
-  const origin = serverOrigin(apiUrl);
-  return origin ? `${origin}/swagger-ui` : undefined;
-}
-
 /** Local adopt rules. Remote servers are not compared to a laptop binary or folder name. */
 export function localAdoptMismatch(input: {
   remote: boolean;

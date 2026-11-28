@@ -4,11 +4,6 @@
  * Slim orchestrator that delegates to per-section modules in ./sections/.
  * Each section owns its state, check logic, and tree item rendering.
  *
- * Sections use progressive disclosure - they only appear when every prerequisite
- * section is visible and not Red, mirroring the Rust TUI's section registry:
- *   Configuration, Workflows, Remote Targets, License: no prerequisites
- *   Connections <- config; Kanban, LLM Tools, Git <- connections
- *   Model Servers, Delegators <- llm; Issue Types <- kanban; Managed Projects <- git
  */
 
 import * as vscode from "vscode";
@@ -28,7 +23,6 @@ import { ModelServerSection } from "./sections/modelserver-section";
 import { ManagedProjectsSection } from "./sections/managed-projects-section";
 import { RemoteTargetsSection } from "./sections/remote-targets-section";
 import { LicenseSection } from "./sections/license-section";
-import { WorkflowsSection } from "./sections/workflows-section";
 
 // Backward-compatible re-exports
 export { StatusItem } from "./status-item";
@@ -40,9 +34,9 @@ async function importSmolToml() {
   return import("smol-toml");
 }
 
-async function readConfigToml(configPath: string): Promise<Record<string, unknown>> {
+async function readConfigToml(configPath: string): Promise<Record<string, unknown> | undefined> {
   if (!configPath) {
-    return {};
+    return undefined;
   }
   try {
     const raw = await fs.readFile(configPath, "utf-8");
@@ -52,7 +46,7 @@ async function readConfigToml(configPath: string): Promise<Record<string, unknow
     const { parse } = await importSmolToml();
     return parse(raw);
   } catch {
-    return {};
+    return undefined;
   }
 }
 
@@ -71,7 +65,10 @@ export class StatusTreeProvider implements vscode.TreeDataProvider<StatusItem> {
   private revision = 0;
   private ctx: SectionContext;
 
-  constructor(context: vscode.ExtensionContext) {
+  constructor(
+    context: vscode.ExtensionContext,
+    private readonly publishPremium?: (premium: boolean) => void,
+  ) {
     this.context = context;
     this.ctx = this.buildContext();
   }
@@ -82,6 +79,7 @@ export class StatusTreeProvider implements vscode.TreeDataProvider<StatusItem> {
     const kanban = new KanbanSection();
     const llm = new LlmSection();
     const git = new GitSection();
+    const license = new LicenseSection();
     const all: StatusSection[] = [
       config,
       connections,
@@ -92,9 +90,7 @@ export class StatusTreeProvider implements vscode.TreeDataProvider<StatusItem> {
       new IssueTypeSection(),
       new DelegatorSection(),
       new ManagedProjectsSection(),
-      new WorkflowsSection(),
-      new RemoteTargetsSection(),
-      new LicenseSection(),
+      license,
     ];
     return {
       config,
@@ -103,6 +99,7 @@ export class StatusTreeProvider implements vscode.TreeDataProvider<StatusItem> {
       llm,
       git,
       all,
+      license,
       byId: new Map<string, StatusSection>(all.map((section) => [section.sectionId, section])),
     };
   }
@@ -113,6 +110,7 @@ export class StatusTreeProvider implements vscode.TreeDataProvider<StatusItem> {
 
   clearConnection(): void {
     this.revision++;
+    this.publishPremium?.(false);
     this.ticketsDir = undefined;
     this.sections = this.createSections();
     this.ctx = this.buildContext();
@@ -133,7 +131,21 @@ export class StatusTreeProvider implements vscode.TreeDataProvider<StatusItem> {
 
     const revision = ++this.revision;
     const sections = this.createSections();
-    await Promise.allSettled(sections.all.map((section) => section.check(ctx)));
+    await Promise.allSettled(
+      sections.all.map(async (section) => {
+        await section.check(ctx);
+        if (
+          section === sections.license &&
+          sections.license.premium &&
+          revision === this.revision
+        ) {
+          const targets = new RemoteTargetsSection();
+          await targets.check(ctx);
+          sections.all.splice(sections.all.indexOf(sections.license), 0, targets);
+          sections.byId.set(targets.sectionId, targets);
+        }
+      }),
+    );
     if (revision !== this.revision) {
       return;
     }
@@ -144,13 +156,14 @@ export class StatusTreeProvider implements vscode.TreeDataProvider<StatusItem> {
     ctx.gitConfigured = sections.git.isConfigured();
     this.sections = sections;
     this.ctx = ctx;
+    this.publishPremium?.(sections.license.premium);
 
     this._onDidChangeTreeData.fire(undefined);
   }
 
   private buildContext(): SectionContext {
     const configPath = getResolvedConfigPath();
-    let config: Promise<Record<string, unknown>> | undefined;
+    let config: Promise<Record<string, unknown> | undefined> | undefined;
     return {
       extensionContext: this.context,
       ticketsDir: this.ticketsDir,

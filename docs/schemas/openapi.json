@@ -80,8 +80,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-capability": "agents:read",
-        "x-operator-scope": "read"
+        "x-operator-scope": "read",
+        "x-operator-capability": "agents:read"
       }
     },
     "/api/v1/agents/{agent_id}": {
@@ -139,8 +139,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-scope": "read",
-        "x-operator-capability": "agents:read"
+        "x-operator-capability": "agents:read",
+        "x-operator-scope": "read"
       }
     },
     "/api/v1/agents/{agent_id}/approve": {
@@ -207,8 +207,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-scope": "write",
-        "x-operator-capability": "agents:approve"
+        "x-operator-capability": "agents:approve",
+        "x-operator-scope": "write"
       }
     },
     "/api/v1/agents/{agent_id}/connect/attach": {
@@ -262,8 +262,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-scope": "execute",
-        "x-operator-capability": "agents:focus"
+        "x-operator-capability": "agents:focus",
+        "x-operator-scope": "execute"
       }
     },
     "/api/v1/agents/{agent_id}/connect/redeem": {
@@ -386,8 +386,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-scope": "read",
-        "x-operator-capability": "agents:read"
+        "x-operator-capability": "agents:read",
+        "x-operator-scope": "read"
       }
     },
     "/api/v1/agents/{agent_id}/focus": {
@@ -545,8 +545,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-capability": "agents:reject",
-        "x-operator-scope": "write"
+        "x-operator-scope": "write",
+        "x-operator-capability": "agents:reject"
       }
     },
     "/api/v1/alerts": {
@@ -614,8 +614,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-scope": "write",
-        "x-operator-capability": "alerts:create"
+        "x-operator-capability": "alerts:create",
+        "x-operator-scope": "write"
       }
     },
     "/api/v1/auth/bootstrap": {
@@ -1813,8 +1813,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-scope": "read",
-        "x-operator-capability": "campaigns:read"
+        "x-operator-capability": "campaigns:read",
+        "x-operator-scope": "read"
       },
       "post": {
         "tags": [
@@ -1878,8 +1878,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-scope": "write",
-        "x-operator-capability": "campaigns:create"
+        "x-operator-capability": "campaigns:create",
+        "x-operator-scope": "write"
       }
     },
     "/api/v1/campaigns/{id}": {
@@ -2020,8 +2020,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-scope": "execute",
-        "x-operator-capability": "campaigns:launch"
+        "x-operator-capability": "campaigns:launch",
+        "x-operator-scope": "execute"
       }
     },
     "/api/v1/campaigns/{id}/pause": {
@@ -2142,8 +2142,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-scope": "read",
-        "x-operator-capability": "campaigns:read"
+        "x-operator-capability": "campaigns:read",
+        "x-operator-scope": "read"
       }
     },
     "/api/v1/collections": {
@@ -2182,8 +2182,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-capability": "collections:read",
-        "x-operator-scope": "read"
+        "x-operator-scope": "read",
+        "x-operator-capability": "collections:read"
       }
     },
     "/api/v1/collections/active": {
@@ -2354,8 +2354,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-capability": "collections:update",
-        "x-operator-scope": "write"
+        "x-operator-scope": "write",
+        "x-operator-capability": "collections:update"
       }
     },
     "/api/v1/configuration": {
@@ -2455,8 +2455,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-capability": "configuration:update",
-        "x-operator-scope": "admin"
+        "x-operator-scope": "admin",
+        "x-operator-capability": "configuration:update"
       }
     },
     "/api/v1/connections": {
@@ -2491,8 +2491,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-capability": "connections:read",
-        "x-operator-scope": "read"
+        "x-operator-scope": "read",
+        "x-operator-capability": "connections:read"
       }
     },
     "/api/v1/connections/mcp/clients": {
@@ -2567,8 +2567,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-capability": "delegators:read",
-        "x-operator-scope": "read"
+        "x-operator-scope": "read",
+        "x-operator-capability": "delegators:read"
       },
       "post": {
         "tags": [
@@ -2712,8 +2712,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-capability": "delegators:create",
-        "x-operator-scope": "admin"
+        "x-operator-scope": "admin",
+        "x-operator-capability": "delegators:create"
       }
     },
     "/api/v1/delegators/import-profile": {
@@ -2839,8 +2839,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-capability": "delegators:read",
-        "x-operator-scope": "read"
+        "x-operator-scope": "read",
+        "x-operator-capability": "delegators:read"
       },
       "put": {
         "tags": [
@@ -3038,8 +3038,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-capability": "delegators:read",
-        "x-operator-scope": "read"
+        "x-operator-scope": "read",
+        "x-operator-capability": "delegators:read"
       }
     },
     "/api/v1/endpoints": {
@@ -3224,8 +3224,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-capability": "endpoints:delete",
-        "x-operator-scope": "admin"
+        "x-operator-scope": "admin",
+        "x-operator-capability": "endpoints:delete"
       },
       "patch": {
         "tags": [
@@ -3345,11 +3345,45 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-capability": "execution-targets:read",
-        "x-operator-scope": "read"
+        "x-operator-scope": "read",
+        "x-operator-capability": "execution-targets:read"
       }
     },
     "/api/v1/git/config": {
+      "get": {
+        "tags": [
+          "Git"
+        ],
+        "operationId": "git_config_status",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GitStatusResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "x-operator-scope": "read",
+        "x-operator-capability": "git:read"
+      },
       "put": {
         "tags": [
           "Git"
@@ -3402,8 +3436,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-scope": "admin",
-        "x-operator-capability": "git:update"
+        "x-operator-capability": "git:update",
+        "x-operator-scope": "admin"
       }
     },
     "/api/v1/git/providers": {
@@ -3441,8 +3475,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-capability": "git:read",
-        "x-operator-scope": "read"
+        "x-operator-scope": "read",
+        "x-operator-capability": "git:read"
       }
     },
     "/api/v1/git/session-env": {
@@ -3592,8 +3626,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-capability": "health:read",
-        "x-operator-scope": "read"
+        "x-operator-scope": "read",
+        "x-operator-capability": "health:read"
       }
     },
     "/api/v1/integrations": {
@@ -3633,8 +3667,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-scope": "read",
-        "x-operator-capability": "integrations:read"
+        "x-operator-capability": "integrations:read",
+        "x-operator-scope": "read"
       }
     },
     "/api/v1/issuetypes": {
@@ -3697,8 +3731,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-scope": "read",
-        "x-operator-capability": "issuetypes:read"
+        "x-operator-capability": "issuetypes:read",
+        "x-operator-scope": "read"
       },
       "post": {
         "tags": [
@@ -3773,8 +3807,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-capability": "issuetypes:create",
-        "x-operator-scope": "write"
+        "x-operator-scope": "write",
+        "x-operator-capability": "issuetypes:create"
       }
     },
     "/api/v1/issuetypes/{key}": {
@@ -3843,8 +3877,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-scope": "read",
-        "x-operator-capability": "issuetypes:read"
+        "x-operator-capability": "issuetypes:read",
+        "x-operator-scope": "read"
       },
       "put": {
         "tags": [
@@ -4000,8 +4034,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-scope": "write",
-        "x-operator-capability": "issuetypes:delete"
+        "x-operator-capability": "issuetypes:delete",
+        "x-operator-scope": "write"
       }
     },
     "/api/v1/issuetypes/{key}/document": {
@@ -4069,8 +4103,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-capability": "issuetypes:read",
-        "x-operator-scope": "read"
+        "x-operator-scope": "read",
+        "x-operator-capability": "issuetypes:read"
       }
     },
     "/api/v1/issuetypes/{key}/steps": {
@@ -4298,8 +4332,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-scope": "write",
-        "x-operator-capability": "issuetypes:update"
+        "x-operator-capability": "issuetypes:update",
+        "x-operator-scope": "write"
       }
     },
     "/api/v1/issuetypes/{key}/workflow-preview": {
@@ -4366,8 +4400,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-capability": "issuetypes:read",
-        "x-operator-scope": "read"
+        "x-operator-scope": "read",
+        "x-operator-capability": "issuetypes:read"
       }
     },
     "/api/v1/kanban/config": {
@@ -4425,8 +4459,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-scope": "admin",
-        "x-operator-capability": "kanban:update"
+        "x-operator-capability": "kanban:update",
+        "x-operator-scope": "admin"
       }
     },
     "/api/v1/kanban/projects": {
@@ -4525,8 +4559,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-capability": "kanban:read",
-        "x-operator-scope": "read"
+        "x-operator-scope": "read",
+        "x-operator-capability": "kanban:read"
       }
     },
     "/api/v1/kanban/session-env": {
@@ -4643,8 +4677,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-scope": "execute",
-        "x-operator-capability": "kanban:execute"
+        "x-operator-capability": "kanban:execute",
+        "x-operator-scope": "execute"
       }
     },
     "/api/v1/kanban/validate": {
@@ -5049,8 +5083,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-capability": "license:update",
-        "x-operator-scope": "admin"
+        "x-operator-scope": "admin",
+        "x-operator-capability": "license:update"
       },
       "delete": {
         "tags": [
@@ -5094,8 +5128,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-scope": "admin",
-        "x-operator-capability": "license:delete"
+        "x-operator-capability": "license:delete",
+        "x-operator-scope": "admin"
       }
     },
     "/api/v1/llm-tools": {
@@ -5347,8 +5381,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-scope": "execute",
-        "x-operator-capability": "mcp:connect"
+        "x-operator-capability": "mcp:connect",
+        "x-operator-scope": "execute"
       }
     },
     "/api/v1/mcp/sse": {
@@ -5422,8 +5456,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-capability": "model-servers:read",
-        "x-operator-scope": "read"
+        "x-operator-scope": "read",
+        "x-operator-capability": "model-servers:read"
       },
       "post": {
         "tags": [
@@ -5488,8 +5522,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-scope": "admin",
-        "x-operator-capability": "model-servers:create"
+        "x-operator-capability": "model-servers:create",
+        "x-operator-scope": "admin"
       }
     },
     "/api/v1/model-servers/kinds": {
@@ -5528,8 +5562,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-scope": "read",
-        "x-operator-capability": "model-servers:read"
+        "x-operator-capability": "model-servers:read",
+        "x-operator-scope": "read"
       }
     },
     "/api/v1/model-servers/kinds/{slug}/models": {
@@ -5587,8 +5621,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-scope": "read",
-        "x-operator-capability": "model-servers:read"
+        "x-operator-capability": "model-servers:read",
+        "x-operator-scope": "read"
       }
     },
     "/api/v1/model-servers/{name}": {
@@ -5645,8 +5679,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-capability": "model-servers:read",
-        "x-operator-scope": "read"
+        "x-operator-scope": "read",
+        "x-operator-capability": "model-servers:read"
       },
       "put": {
         "tags": [
@@ -5730,8 +5764,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-capability": "model-servers:update",
-        "x-operator-scope": "admin"
+        "x-operator-scope": "admin",
+        "x-operator-capability": "model-servers:update"
       },
       "delete": {
         "tags": [
@@ -5806,8 +5840,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-capability": "model-servers:delete",
-        "x-operator-scope": "admin"
+        "x-operator-scope": "admin",
+        "x-operator-capability": "model-servers:delete"
       }
     },
     "/api/v1/model-servers/{name}/models": {
@@ -5865,8 +5899,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-scope": "execute",
-        "x-operator-capability": "model-servers:execute"
+        "x-operator-capability": "model-servers:execute",
+        "x-operator-scope": "execute"
       }
     },
     "/api/v1/profiles": {
@@ -5904,8 +5938,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-scope": "read",
-        "x-operator-capability": "profiles:read"
+        "x-operator-capability": "profiles:read",
+        "x-operator-scope": "read"
       },
       "post": {
         "tags": [
@@ -6122,8 +6156,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-capability": "projects:read",
-        "x-operator-scope": "read"
+        "x-operator-scope": "read",
+        "x-operator-capability": "projects:read"
       }
     },
     "/api/v1/projects/{name}/assess": {
@@ -6325,8 +6359,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-scope": "write",
-        "x-operator-capability": "queue:create"
+        "x-operator-capability": "queue:create",
+        "x-operator-scope": "write"
       }
     },
     "/api/v1/queue/status": {
@@ -6479,8 +6513,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-scope": "execute",
-        "x-operator-capability": "queue:execute"
+        "x-operator-capability": "queue:execute",
+        "x-operator-scope": "execute"
       }
     },
     "/api/v1/sections": {
@@ -6520,8 +6554,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-scope": "read",
-        "x-operator-capability": "sections:read"
+        "x-operator-capability": "sections:read",
+        "x-operator-scope": "read"
       }
     },
     "/api/v1/setup/collections": {
@@ -6636,8 +6670,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-capability": "setup:create",
-        "x-operator-scope": "admin"
+        "x-operator-scope": "admin",
+        "x-operator-capability": "setup:create"
       }
     },
     "/api/v1/setup/status": {
@@ -6711,8 +6745,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-capability": "setup:read",
-        "x-operator-scope": "read"
+        "x-operator-scope": "read",
+        "x-operator-capability": "setup:read"
       }
     },
     "/api/v1/skills": {
@@ -6821,8 +6855,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-capability": "targets:read",
-        "x-operator-scope": "read"
+        "x-operator-scope": "read",
+        "x-operator-capability": "targets:read"
       },
       "post": {
         "tags": [
@@ -7020,8 +7054,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-scope": "admin",
-        "x-operator-capability": "targets:delete"
+        "x-operator-capability": "targets:delete",
+        "x-operator-scope": "admin"
       }
     },
     "/api/v1/targets/{name}/probe": {
@@ -7212,8 +7246,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-scope": "write",
-        "x-operator-capability": "tickets:create"
+        "x-operator-capability": "tickets:create",
+        "x-operator-scope": "write"
       }
     },
     "/api/v1/tickets/batch": {
@@ -7280,8 +7314,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-scope": "write",
-        "x-operator-capability": "tickets:create"
+        "x-operator-capability": "tickets:create",
+        "x-operator-scope": "write"
       }
     },
     "/api/v1/tickets/batch/preview": {
@@ -7338,8 +7372,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-scope": "read",
-        "x-operator-capability": "tickets:read"
+        "x-operator-capability": "tickets:read",
+        "x-operator-scope": "read"
       }
     },
     "/api/v1/tickets/preview": {
@@ -7406,8 +7440,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-scope": "read",
-        "x-operator-capability": "tickets:read"
+        "x-operator-capability": "tickets:read",
+        "x-operator-scope": "read"
       }
     },
     "/api/v1/tickets/{id}": {
@@ -7540,8 +7574,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-scope": "write",
-        "x-operator-capability": "tickets:update"
+        "x-operator-capability": "tickets:update",
+        "x-operator-scope": "write"
       }
     },
     "/api/v1/tickets/{id}/launch": {
@@ -7746,8 +7780,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-capability": "tickets:update",
-        "x-operator-scope": "write"
+        "x-operator-scope": "write",
+        "x-operator-capability": "tickets:update"
       }
     },
     "/api/v1/tickets/{id}/steps/{step}/complete": {
@@ -7971,8 +8005,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-capability": "workflow-formats:read",
-        "x-operator-scope": "read"
+        "x-operator-scope": "read",
+        "x-operator-capability": "workflow-formats:read"
       }
     },
     "/api/v1/workflows/boards": {
@@ -8010,8 +8044,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-capability": "tickets:read",
-        "x-operator-scope": "read"
+        "x-operator-scope": "read",
+        "x-operator-capability": "tickets:read"
       }
     },
     "/api/v1/workflows/boards/mapping": {
@@ -8240,8 +8274,8 @@
             "sessionCookie": []
           }
         ],
-        "x-operator-scope": "write",
-        "x-operator-capability": "issuetypes:create"
+        "x-operator-capability": "issuetypes:create",
+        "x-operator-scope": "write"
       }
     },
     "/api/v1/workflows/records": {
@@ -12222,6 +12256,7 @@
       "GitProviderOnboardingResponse": {
         "type": "object",
         "required": [
+          "host",
           "slug",
           "label",
           "docs_url",
@@ -12244,6 +12279,10 @@
           "docs_url": {
             "type": "string"
           },
+          "host": {
+            "type": "string",
+            "description": "Effective origin for provider authentication."
+          },
           "label": {
             "type": "string"
           },
@@ -12261,6 +12300,50 @@
               "string",
               "null"
             ]
+          }
+        }
+      },
+      "GitStatusResponse": {
+        "type": "object",
+        "required": [
+          "enabled_providers",
+          "token_present",
+          "branch_format",
+          "use_worktrees"
+        ],
+        "properties": {
+          "branch_format": {
+            "type": "string"
+          },
+          "enabled_providers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "host": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "provider": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "token_env": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "token_present": {
+            "type": "boolean"
+          },
+          "use_worktrees": {
+            "type": "boolean"
           }
         }
       },
@@ -18096,8 +18179,24 @@
           "token_env"
         ],
         "properties": {
+          "host": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Selected origin for host-bound native setup."
+          },
           "provider": {
             "type": "string"
+          },
+          "token": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "password",
+            "description": "Validate this credential before saving and adopt it for this session.",
+            "writeOnly": true
           },
           "token_env": {
             "type": "string"

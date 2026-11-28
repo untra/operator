@@ -1,3 +1,9 @@
+import type {
+  GitProviderOnboardingResponse,
+  GitStatusResponse,
+  WriteGitConfigRequest,
+  WriteGitConfigResponse,
+} from "./generated";
 /**
  * Operator REST API client
  *
@@ -202,6 +208,10 @@ export interface ApiSessionInfo {
  */
 let localProfile: { origin: string; id: string } | undefined;
 
+export function localProfileId(origin: string): string | undefined {
+  return localProfile?.origin === origin ? localProfile.id : undefined;
+}
+
 /** Routes a request at the configuration the daemon serves. */
 export function profileApiPath(apiPath: string, profileId: string | undefined): string {
   if (!profileId || /^\/api\/v1\/(auth|health|integrations|profiles)(\/|$)/.test(apiPath)) {
@@ -309,7 +319,7 @@ export class OperatorApiClient {
     }
     this.signal?.throwIfAborted();
     const provider = credentialProvider();
-    const url = `${this.baseUrl}${profileApiPath(apiPath, localProfile?.origin === this.baseUrl ? localProfile.id : undefined)}`;
+    const url = `${this.baseUrl}${profileApiPath(apiPath, localProfileId(this.baseUrl))}`;
 
     const token = await provider.bearer(this.baseUrl);
     const request = { ...init, signal: this.signal, redirect: "error" } as const;
@@ -509,6 +519,18 @@ export class OperatorApiClient {
   /**
    * List all configured projects with analysis data
    */
+  async listGitProviders(): Promise<GitProviderOnboardingResponse[]> {
+    return this.request("/api/v1/git/providers");
+  }
+
+  async gitStatus(): Promise<GitStatusResponse> {
+    return this.request("/api/v1/git/config");
+  }
+
+  async saveGitProvider(request: WriteGitConfigRequest): Promise<WriteGitConfigResponse> {
+    return this.request("/api/v1/git/config", jsonInit("PUT", request));
+  }
+
   async getProjects(): Promise<ProjectSummary[]> {
     return this.request("/api/v1/projects");
   }

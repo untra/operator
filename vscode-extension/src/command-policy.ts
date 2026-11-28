@@ -13,14 +13,13 @@ export type RemoteCommandTarget =
   | { kind: "message"; message: string; chooseConnection: boolean };
 
 const UI_ROUTES: Record<string, OperatorUiRoute> = {
+  "operator.createTicket": "create-tickets",
+  "operator.createWorkflow": "new-workflow",
   "operator.runSetup": "setup",
   "operator.revealTicketsDir": "queue",
   "operator.openSettings": "config",
   "operator.openCreateDelegator": "delegators",
   "operator.detectLlmTools": "llm",
-  "operator.startGitOnboarding": "git",
-  "operator.configureGitHub": "git",
-  "operator.configureGitLab": "git",
   "operator.checkKanbanConnection": "kanban",
 };
 

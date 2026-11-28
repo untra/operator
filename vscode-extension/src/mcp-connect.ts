@@ -22,7 +22,7 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { ApiError, discoverApiUrl, OperatorApiClient } from "./api-client";
-import { gateRemoteMcp } from "./connection";
+import { currentConnection, gateRemoteMcp } from "./connection";
 import { isLoopbackUrl } from "./auth/credentials";
 
 /**
@@ -330,14 +330,26 @@ async function fileHasOperator(
       return false;
     }
     return matchesRegistration((servers as Record<string, unknown>).operator, descriptor);
-  } catch {
-    return false;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      return false;
+    }
+    throw error;
   }
 }
 
 export async function inspectMcpRegistration(
   descriptor?: McpDescriptorResponse,
+  host: HostApp = detectHostApp(),
 ): Promise<McpRegistrationPresence> {
+  if (host === "cursor") {
+    return {
+      vscodeWorkspace: false,
+      workspacePortable: false,
+      copilotGlobal: false,
+      cursor: await fileHasOperator(_testable.cursorMcpConfigPath(), descriptor),
+    };
+  }
   return {
     vscodeWorkspace: descriptor
       ? matchesRegistration(
@@ -348,7 +360,7 @@ export async function inspectMcpRegistration(
       : isMcpServerRegistered(),
     workspacePortable: await fileHasOperator(_testable.workspacePortableMcpPath(), descriptor),
     copilotGlobal: await fileHasOperator(_testable.copilotGlobalConfigPath(), descriptor),
-    cursor: await fileHasOperator(_testable.cursorMcpConfigPath(), descriptor),
+    cursor: false,
   };
 }
 
@@ -476,14 +488,14 @@ export async function registerInVscodeWorkspaceConfig(
 export async function registerInCursorUserConfig(
   descriptor: McpDescriptorResponse,
   configPath: string = _testable.cursorMcpConfigPath(),
-): Promise<void> {
+): Promise<boolean> {
   if (!descriptor.stdio) {
     void vscode.window.showErrorMessage(
       "Operator MCP stdio entrypoint is not advertised. Set " +
         "`[mcp].stdio_advertised = true` in your operator config and restart " +
         "the API, or use stock VS Code which can connect over SSE.",
     );
-    return;
+    return false;
   }
 
   const result = await writeMcpServersOperatorEntry(configPath, descriptor.stdio);
@@ -496,7 +508,7 @@ export async function registerInCursorUserConfig(
     } else {
       void vscode.window.showErrorMessage(`Could not write ${configPath}: ${result.message}`);
     }
-    return;
+    return false;
   }
 
   void vscode.window.showInformationMessage(
@@ -504,6 +516,7 @@ export async function registerInCursorUserConfig(
       "You may need to restart Cursor or toggle the server in " +
       "Cursor Settings → MCP.",
   );
+  return true;
 }
 
 /**
@@ -513,7 +526,11 @@ export async function registerInCursorUserConfig(
  * and, when stdio is advertised, also writes workspace-root `.mcp.json`.
  * Copilot Global is offered as a follow-up action.
  */
-export async function connectMcpServer(ticketsDir: string | undefined): Promise<void> {
+export async function connectMcpServer(
+  ticketsDir: string | undefined,
+  onRegistered?: () => Promise<void>,
+): Promise<void> {
+  const { signal } = currentConnection();
   try {
     const apiUrl = await discoverApiUrl(ticketsDir);
 
@@ -526,6 +543,9 @@ export async function connectMcpServer(ticketsDir: string | undefined): Promise<
       return;
     }
 
+    if (signal.aborted) {
+      return;
+    }
     if (!isLoopbackUrl(apiUrl)) {
       const gated = gateRemoteMcp(apiUrl, descriptor.transport_url);
       if (!gated.ok) {
@@ -544,6 +564,7 @@ export async function connectMcpServer(ticketsDir: string | undefined): Promise<
         stdio: undefined,
       };
       await registerInVscodeWorkspaceConfig(remoteDescriptor);
+      await onRegistered?.();
       void vscode.window.showInformationMessage(
         `Operator MCP registered over SSE at ${gated.transportUrl}. Portable stdio files were not written.`,
       );
@@ -551,12 +572,18 @@ export async function connectMcpServer(ticketsDir: string | undefined): Promise<
     }
 
     if (detectHostApp() === "cursor") {
-      await registerInCursorUserConfig(descriptor);
+      if (await registerInCursorUserConfig(descriptor)) {
+        await onRegistered?.();
+      }
       return;
     }
 
     await registerInVscodeWorkspaceConfig(descriptor);
     const portable = await registerInVscodeWorkspacePortableConfig(descriptor);
+    if (signal.aborted) {
+      return;
+    }
+    await onRegistered?.();
 
     const lines: string[] = [];
     const transport = descriptor.stdio ? "stdio" : "sse";
@@ -576,9 +603,10 @@ export async function connectMcpServer(ticketsDir: string | undefined): Promise<
         lines.join(" "),
         COPILOT_GLOBAL_ACTION,
       );
-      if (choice === COPILOT_GLOBAL_ACTION) {
+      if (choice === COPILOT_GLOBAL_ACTION && !signal.aborted) {
         const globalResult = await registerInCopilotGlobalConfig(descriptor);
         if (globalResult.ok) {
+          await onRegistered?.();
           void vscode.window.showInformationMessage(
             `Operator MCP registered in ${globalResult.path} (Copilot Global).`,
           );

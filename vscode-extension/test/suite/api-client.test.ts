@@ -21,6 +21,7 @@ import {
   OperatorApiClient,
   discoverApiUrl,
   discoverLocalApiUrl,
+  localProfileId,
   profileApiPath,
   toJson,
 } from "../../src/api-client";
@@ -241,6 +242,21 @@ suite("API Client Test Suite", () => {
 
       const url = await discoverLocalApiUrl(tempDir);
       assert.strictEqual(url, "http://localhost:9999");
+    });
+
+    test("recognizes a profile replacement at the same local origin", async () => {
+      const dir = path.join(tempDir, "operator");
+      await fs.mkdir(dir, { recursive: true });
+      for (const id of ["premium-profile", "free-profile"]) {
+        await fs.writeFile(
+          path.join(dir, "api-session.json"),
+          JSON.stringify({ port: 9999, profile_id: id }),
+        );
+        const origin = await discoverLocalApiUrl(tempDir);
+        assert.strictEqual(localProfileId(origin), id);
+      }
+      await discoverLocalApiUrl(undefined);
+      assert.strictEqual(localProfileId("http://localhost:9999"), undefined);
     });
 
     test("falls back to configured URL when session file missing", async () => {

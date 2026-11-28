@@ -8,6 +8,14 @@ import { CHOOSE_CONNECTION_COMMAND, DOWNLOADS_PAGE, currentConnection } from "..
 import { headerCommand } from "../command-policy";
 import { getOperatorPath, getOperatorVersion } from "../operator-binary";
 
+export function sessionWrapper(config: Record<string, unknown> | undefined): string {
+  if (!config) {
+    return "Unknown";
+  }
+  const sessions = config.sessions as Record<string, unknown> | undefined;
+  return typeof sessions?.wrapper === "string" ? sessions.wrapper : "tmux (default)";
+}
+
 export class ConfigSection implements StatusSection {
   readonly sectionId: SectionId = "config";
   readonly prerequisites: SectionId[] = [];
@@ -19,7 +27,7 @@ export class ConfigSection implements StatusSection {
     workingDir: "",
     configExists: false,
     configPath: "",
-    wrapperType: "vscode",
+    wrapperType: "Unknown",
     editorVar: process.env.EDITOR || "vim",
     visualVar: process.env.VISUAL || "code --wait",
   };
@@ -57,18 +65,8 @@ export class ConfigSection implements StatusSection {
     const configExists = await configFileExists();
     const configPath = getResolvedConfigPath();
 
-    // Read wrapper type from config
-    let wrapperType = "vscode";
+    const wrapperType = sessionWrapper(await ctx.readConfigToml());
     let operatorVersion: string | undefined;
-    try {
-      const config = await ctx.readConfigToml();
-      const sessions = config.sessions as Record<string, unknown> | undefined;
-      if (sessions?.wrapper && typeof sessions.wrapper === "string") {
-        wrapperType = sessions.wrapper;
-      }
-    } catch {
-      // Default to vscode
-    }
 
     // Try to get operator version from binary
     try {

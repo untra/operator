@@ -229,6 +229,7 @@ use crate::rest::error::ErrorResponse;
             crate::config::SessionWrapperType,
             // Git onboarding
             GitOnboardingState,
+            crate::rest::dto::GitStatusResponse,
             GitProviderOnboardingResponse,
             ValidateGitTokenRequest,
             ValidateGitTokenResponse,

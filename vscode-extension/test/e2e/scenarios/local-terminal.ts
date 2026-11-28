@@ -3,6 +3,7 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import * as sinon from "sinon";
 import * as vscode from "vscode";
 import { credentialProvider } from "../../../src/auth/credentials";
 import { startLocal } from "../daemon";
@@ -189,7 +190,30 @@ export async function run(): Promise<void> {
       200,
     );
     assert.equal(vscode.window.activeTerminal?.name, name);
-    await vscode.commands.executeCommand("operator.disconnectWorkspace");
+    const notices: {
+      showWarningMessage(
+        message: string,
+        options: vscode.MessageOptions,
+        ...items: string[]
+      ): Thenable<string | undefined>;
+    } = vscode.window;
+    const prompt = sinon.stub(notices, "showWarningMessage");
+    try {
+      prompt.onFirstCall().resolves(undefined);
+      prompt.onSecondCall().resolves("Disconnect");
+      await vscode.commands.executeCommand("operator.disconnectWorkspace");
+      sinon.assert.calledOnceWithExactly(
+        prompt,
+        "Disconnect Operator from this workspace?",
+        { modal: true },
+        "Disconnect",
+      );
+      assert.ok((await fetch(`${control}/health`)).ok);
+      await vscode.commands.executeCommand("operator.disconnectWorkspace");
+      sinon.assert.calledTwice(prompt);
+    } finally {
+      prompt.restore();
+    }
     const timeout = Date.now() + 10000;
     while (Date.now() < timeout && (await fetch(`${control}/health`).catch(() => undefined))) {
       await delay(100);

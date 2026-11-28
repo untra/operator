@@ -223,6 +223,7 @@ pub static ROUTE_RULES: &[RouteRule] = &[
     admin("POST", "/api/v1/kanban/session-env"),
     // --- Git onboarding -----------------------------------------------------
     read("GET", "/api/v1/git/providers"),
+    read("GET", "/api/v1/git/config"),
     execute("POST", "/api/v1/git/validate"),
     admin("PUT", "/api/v1/git/config"),
     admin("POST", "/api/v1/git/session-env"),

@@ -39,16 +39,13 @@ suite("command policy", () => {
       route: "llm",
     });
     assert.deepStrictEqual(remoteCommandTarget("operator.configureGitHub", true), {
-      kind: "ui",
-      route: "git",
+      kind: "local",
     });
     assert.deepStrictEqual(remoteCommandTarget("operator.configureGitLab", true), {
-      kind: "ui",
-      route: "git",
+      kind: "local",
     });
     assert.deepStrictEqual(remoteCommandTarget("operator.startGitOnboarding", true), {
-      kind: "ui",
-      route: "git",
+      kind: "local",
     });
     assert.deepStrictEqual(remoteCommandTarget("operator.checkKanbanConnection", true), {
       kind: "ui",

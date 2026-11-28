@@ -2,6 +2,8 @@ import React, { useCallback, useMemo, useRef } from "react";
 import { Button } from "./primitives";
 import { SidebarNav, type NavItem } from "./SidebarNav";
 import { OperatorBrand } from "./OperatorBrand";
+import { SECTION_META } from "./sectionMeta";
+import { WorkflowsSection } from "./sections/WorkflowsSection";
 import { LinkOutCard } from "./LinkOutCard";
 import { PrimaryConfigSection } from "./sections/PrimaryConfigSection";
 import { CodingAgentsSection } from "./sections/CodingAgentsSection";
@@ -30,7 +32,7 @@ interface ConfigPageProps {
   onGetExternalIssueTypes: (provider: string, domain: string, projectKey: string) => void;
   kanbanStatuses: Map<string, string[]>;
   onGetKanbanStatuses: (provider: string, domain: string, projectKey: string) => void;
-  onOpenOperatorUi: (route: "issuetypes" | "projects") => void;
+  onOpenOperatorUi: (route: "issuetypes" | "projects" | "new-workflow") => void;
   delegatorPrefill?: NavigationPrefill;
 }
 
@@ -79,14 +81,17 @@ export function ConfigPage({
   const handleOpenProjects = useCallback(() => onOpenOperatorUi("projects"), [onOpenOperatorUi]);
 
   const navItems: NavItem[] = useMemo(
-    () => [
-      { id: "section-primary", label: "Workspace Configuration" },
-      { id: "section-kanban", label: "Kanban Providers", disabled: !hasWorkDir },
-      { id: "section-agents", label: "Coding Agents", disabled: !hasWorkDir },
-      { id: "section-model-providers", label: "Model Providers", disabled: !apiReachable },
-      { id: "section-git", label: "Git Version Control", disabled: !hasWorkDir },
-      { id: "section-projects", label: "Operator Managed Projects", disabled: !apiReachable },
-    ],
+    () =>
+      SECTION_META.map(({ id, label }) => ({
+        id,
+        label,
+        disabled:
+          id === "section-primary"
+            ? false
+            : ["section-workflows", "section-model-providers", "section-projects"].includes(id)
+              ? !apiReachable
+              : !hasWorkDir,
+      })),
     [hasWorkDir, apiReachable],
   );
 
@@ -122,42 +127,36 @@ export function ConfigPage({
         />
         {config.config_path && <p>Configuration file: {config.config_path}</p>}
         {hasWorkDir && (
-          <>
-            <KanbanProvidersSection
-              kanban={config.config.kanban}
-              onUpdate={onUpdate}
-              apiReachable={apiReachable}
-              issueTypes={issueTypes}
-              collections={collections}
-              externalIssueTypes={externalIssueTypes}
-              onGetExternalIssueTypes={onGetExternalIssueTypes}
-              kanbanStatuses={kanbanStatuses}
-              onGetKanbanStatuses={onGetKanbanStatuses}
-              onOpenOperatorUi={onOpenOperatorUi}
-            />
-            <CodingAgentsSection
-              worktrees={config.config.git.use_worktrees}
-              agents={config.config.agents}
-              llm_tools={config.config.llm_tools}
-              onUpdate={onUpdate}
-              onDetectTools={onDetectTools}
-            />
-            <GitRepositoriesSection git={config.config.git} onUpdate={onUpdate} />
-          </>
+          <KanbanProvidersSection
+            kanban={config.config.kanban}
+            onUpdate={onUpdate}
+            apiReachable={apiReachable}
+            issueTypes={issueTypes}
+            collections={collections}
+            externalIssueTypes={externalIssueTypes}
+            onGetExternalIssueTypes={onGetExternalIssueTypes}
+            kanbanStatuses={kanbanStatuses}
+            onGetKanbanStatuses={onGetKanbanStatuses}
+            onOpenOperatorUi={onOpenOperatorUi}
+          />
+        )}
+        <WorkflowsSection {...{ apiReachable, issueTypes, collections, onOpenOperatorUi }} />
+        {hasWorkDir && (
+          <CodingAgentsSection
+            worktrees={config.config.git.use_worktrees}
+            agents={config.config.agents}
+            llm_tools={config.config.llm_tools}
+            onUpdate={onUpdate}
+            onDetectTools={onDetectTools}
+          />
         )}
         <ModelProvidersSection
           detectedTools={healthyTools}
           apiReachable={apiReachable}
           delegatorPrefill={delegatorPrefill}
         />
-        {apiReachable && (
-          <LinkOutCard
-            id="section-projects"
-            title="Operator Managed Projects"
-            description="Browse, assess, and open managed projects in the Operator UI."
-            onOpen={handleOpenProjects}
-          />
-        )}
+        {hasWorkDir && <GitRepositoriesSection git={config.config.git} onUpdate={onUpdate} />}
+        {apiReachable && <LinkOutCard onOpen={handleOpenProjects} />}
       </div>
     </div>
   );

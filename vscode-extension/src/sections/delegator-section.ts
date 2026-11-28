@@ -42,7 +42,7 @@ export class DelegatorSection implements StatusSection {
       return new StatusItem({
         label: "Delegators",
         description: count > 0 ? `${count} delegator${count !== 1 ? "s" : ""}` : "None configured",
-        icon: "rocket",
+        icon: "hubot",
         collapsibleState:
           count > 0
             ? vscode.TreeItemCollapsibleState.Collapsed
@@ -55,7 +55,7 @@ export class DelegatorSection implements StatusSection {
     return new StatusItem({
       label: "Delegators",
       description: "API required",
-      icon: "rocket",
+      icon: "hubot",
       collapsibleState: vscode.TreeItemCollapsibleState.None,
       sectionId: this.sectionId,
       health: this.health(),

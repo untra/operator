@@ -37,7 +37,9 @@ This extension also runs in [Cursor](https://www.cursor.com). Install it from th
 
 ## Connect to Operator
 
-Run **Operator: Choose Connection**. Select **Off** to keep Operator disabled for this workspace. Select **Local** for the single-user Free service. For Premium, select **Remote**, enter your administrator's HTTPS origin and run **Operator: Sign In**. User settings can prefill the HTTPS address. A trusted folder with its own `.tickets/operator/config.toml` connects locally. Other folders stay idle until you choose. Use **Disconnect This Workspace** to detach a project. During sign-in, **Connections** lets you reopen the browser approval page, copy the code or cancel.
+Run **Operator: Choose Connection**. Select **Off** to keep Operator disabled for this workspace. Select **Local** for a single-user Operator. To connect to a hosted Operator, select **Remote**, enter your administrator's HTTPS origin and run **Operator: Sign In**. User settings can prefill the HTTPS address. A trusted folder with its own `.tickets/operator/config.toml` connects locally. Other folders stay idle until you choose. Use **Disconnect This Workspace** to detach a project. During sign-in, **Connections** lets you reopen the browser approval page, copy the code or cancel.
+
+**License** is the last section in **Status**. Free users can select **Explore Premium** there. With a Premium license, the sidebar also shows **Remote Targets** and **Campaigns**, including for a local Operator.
 
 ## Configuration
 

@@ -147,7 +147,10 @@ fn first_run_router() -> OpenApiRouter<ApiState> {
         .routes(routes!(routes::setup::initialize))
         .routes(routes!(routes::git_onboarding::providers))
         .routes(routes!(routes::git_onboarding::validate))
-        .routes(routes!(routes::git_onboarding::write_config))
+        .routes(routes!(
+            routes::git_onboarding::write_config,
+            routes::git_onboarding::status
+        ))
         .routes(routes!(routes::git_onboarding::set_session_env))
 }
 

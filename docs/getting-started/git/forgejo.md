@@ -6,6 +6,8 @@ layout: doc
 
 Forgejo Git support is **Alpha**. Operator uses Tea 0.13 or newer with `tea api` for pull-request creation, reads, reviews, and comments. Install Tea on Operator and every execution target that creates pull requests. Forgejo has its own provider identity and credentials; the compatible Git transport is shared with Gitea.
 
+[Gitea's official gt client](https://docs.gitea.com/cli/) is available for interactive use. Operator invokes Tea for this integration.
+
 ```toml
 [git]
 provider = "forgejo"

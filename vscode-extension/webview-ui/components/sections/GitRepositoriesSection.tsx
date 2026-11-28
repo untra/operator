@@ -1,3 +1,5 @@
+import { gitProviderCatalog } from "../../../src/generated/GitProviderCatalog";
+import { git as sectionMeta } from "../sectionMeta";
 import React, { useCallback } from "react";
 import { TextInput, SelectInput, Toggle } from "../primitives";
 import { SectionHeader } from "../SectionHeader";
@@ -53,29 +55,19 @@ export function GitRepositoriesSection({ git, onUpdate }: GitRepositoriesSection
 
   return (
     <div className="op-mb-4">
-      <SectionHeader id="section-git" title="Git Repositories" />
-      <p className="op-body1 op-text-secondary op-mb-1">
-        Configure workspace git provider and branch settings. For more details see the{" "}
-        <a href="https://operator.untra.io/getting-started/git/">git documentation</a>
-      </p>
+      <SectionHeader meta={sectionMeta} />
 
       <div className="op-col op-settings-fields">
         <SelectInput label="Git Provider" value={provider ?? ""} onChange={handleProviderChange}>
           <option value="">Auto-detect from remote</option>
-          <option value="gitea">Gitea</option>
-          <option value="forgejo">Forgejo</option>
-          <option value="github">GitHub</option>
-          <option value="gitlab">GitLab</option>
-          {provider === "bitbucket" && (
-            <option value="bitbucket" disabled>
-              Bitbucket (detection only)
-            </option>
-          )}
-          {provider === "azuredevops" && (
-            <option value="azuredevops" disabled>
-              Azure DevOps (detection only)
-            </option>
-          )}
+          {gitProviderCatalog
+            .filter((entry) => entry.onboardable || entry.configKey === provider)
+            .map((entry) => (
+              <option key={entry.slug} value={entry.configKey} disabled={!entry.onboardable}>
+                {entry.label}
+                {entry.onboardable ? "" : " (detection only)"}
+              </option>
+            ))}
         </SelectInput>
 
         {forge && (

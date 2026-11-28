@@ -19,6 +19,19 @@ import { OperatorApiClient } from "./api-client";
 import type { CreateDelegatorRequest } from "./generated";
 import { SerialQueue } from "./serial-queue";
 
+const SETTINGS_ROUTE_COMMANDS = new Map([
+  ["issuetypes", "operator.openIssueTypes"],
+  ["projects", "operator.openProjects"],
+  ["new-workflow", "operator.createWorkflow"],
+]);
+
+export async function openSettingsRoute(route: unknown): Promise<void> {
+  const command = typeof route === "string" && SETTINGS_ROUTE_COMMANDS.get(route);
+  if (command) {
+    await vscode.commands.executeCommand(command);
+  }
+}
+
 /** Message types from the webview */
 interface WebviewMessage {
   type: string;
@@ -380,17 +393,8 @@ export class ConfigPanel {
       }
 
       case "openOperatorUi": {
-        // The webview now links out to the daemon-hosted Operator UI for
-        // surfaces it no longer reimplements (issue types, projects, etc).
-        const route = message.route as string;
-        const command =
-          route === "projects"
-            ? "operator.openProjects"
-            : route === "issuetypes"
-              ? "operator.openIssueTypes"
-              : "operator.openUi";
         if (currentConnection().assessment?.connected) {
-          await vscode.commands.executeCommand(command);
+          await openSettingsRoute(message.route);
         }
         break;
       }

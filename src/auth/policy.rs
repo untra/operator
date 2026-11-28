@@ -540,6 +540,12 @@ pub const OPERATIONS: &[Operation] = &[
         boundary: Boundary::Instance,
     },
     Operation {
+        method: "GET",
+        path: "/api/v1/git/config",
+        capability: "git:read",
+        boundary: Boundary::Instance,
+    },
+    Operation {
         method: "POST",
         path: "/api/v1/git/validate",
         capability: "git:execute",

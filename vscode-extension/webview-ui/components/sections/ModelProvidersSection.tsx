@@ -1,3 +1,4 @@
+import { modelProviders as sectionMeta } from "../sectionMeta";
 import type { ModelServerResponse } from "../../../src/generated/ModelServerResponse";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Alert, Button, Chip, IconButton, SelectInput, TextInput } from "../primitives";
@@ -134,15 +135,7 @@ export function ModelProvidersSection({
 
   return (
     <div className="op-mb-4">
-      <SectionHeader id="section-model-providers" title="Model Providers" />
-      <p className="op-body1 op-text-secondary op-mb-1">
-        Connect model providers (distinct from the coding-agent CLIs) and create delegators from
-        their live models. See the{" "}
-        <a href="https://operator.untra.io/getting-started/model-servers/">
-          model providers documentation
-        </a>
-        .
-      </p>
+      <SectionHeader meta={sectionMeta} />
 
       {!apiReachable && (
         <Alert severity="info" className="op-mt-1 op-mb-1">

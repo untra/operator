@@ -104,7 +104,7 @@ export const CONCEPTS: Record<string, Concept> = {
   },
   delegators: {
     key: "delegators",
-    icon: "rocket",
+    icon: "hubot",
     label: "Delegators",
     route: "/delegators",
     docsUrl: `${DOCS_BASE}/delegators/`,

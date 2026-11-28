@@ -1,3 +1,4 @@
+import { agents as sectionMeta } from "../sectionMeta";
 import React, { useCallback } from "react";
 import { Button, Chip } from "../primitives";
 import { SectionHeader } from "../SectionHeader";
@@ -96,11 +97,7 @@ export function CodingAgentsSection({
 
   return (
     <div className="op-mb-4">
-      <SectionHeader id="section-agents" title="Coding Agents" />
-      <p className="op-body1 op-text-secondary op-mb-1">
-        Configure coding agent behavior and detected LLM tools. For more details see the{" "}
-        <a href="https://operator.untra.io/getting-started/agents/">agents documentation</a>
-      </p>
+      <SectionHeader meta={sectionMeta} />
 
       <div className="op-col op-settings-fields">
         <div>

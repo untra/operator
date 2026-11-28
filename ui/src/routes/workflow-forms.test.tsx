@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, mock, test } from "bun:test";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { ApiProvider } from "../api";
@@ -7,7 +7,11 @@ import { setCsrfToken } from "../api-client";
 import { mockFetch, requestBody, requestPath, restoreFetch } from "../test-fetch";
 import { HostContext, type Host } from "../host";
 import { NewWorkflowPage } from "./NewWorkflowPage";
+import * as webcomponentMocks from "../test-webcomponents";
 import { CreateTicketsPage } from "./CreateTicketsPage";
+
+await mock.module("@operator/webcomponents", () => webcomponentMocks);
+const { IssueTypesPage } = await import("./IssueTypesPage");
 
 const plannerEntries = ["/tickets/create?workflow=sample%2FREAD"];
 
@@ -31,6 +35,7 @@ function serve() {
         key: "READ",
         collection: "sample",
         name: "Read",
+        steps: [],
         fields: [{ name: "summary", user_editable: true }],
         project_required: false,
       };
@@ -130,4 +135,20 @@ test("pasted records are mapped, previewed, and created only after confirmation"
       recipe: { collection: "sample", workflow: "READ", columns: { summary: "summary" } },
     },
   });
+});
+
+const workflowDetailEntries = ["/issuetypes?key=READ"];
+test("a workflow detail link loads the selected issue type", async () => {
+  const requests = serve();
+  render(
+    <ApiProvider>
+      <HostContext.Provider value={host}>
+        <MemoryRouter initialEntries={workflowDetailEntries}>
+          <IssueTypesPage />
+        </MemoryRouter>
+      </HostContext.Provider>
+    </ApiProvider>,
+  );
+  await screen.findByRole("link", { name: "Create tickets with this workflow" });
+  expect(requests.some((request) => request.path.endsWith("/issuetypes/READ"))).toBe(true);
 });

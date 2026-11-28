@@ -1,348 +1,208 @@
-/**
- * Git Provider Onboarding for Operator VS Code extension
- *
- * Guides users through connecting GitHub or GitLab as their git provider.
- * Auto-detects CLI tools (gh, glab) for silent token grab, falls back to
- * manual PAT entry. Smart-merges config into config.toml preserving
- * existing settings like branch_format and use_worktrees.
- */
-
 import * as vscode from "vscode";
-import { guardRemoteCommand } from "./command-policy";
-import * as fs from "node:fs/promises";
-import { exec } from "node:child_process";
+import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { getResolvedConfigPath, resolveWorkingDirectory } from "./config-paths";
-import { openOperatorUi } from "./open-operator-ui";
+import * as fs from "node:fs/promises";
 import * as path from "node:path";
+import { randomUUID } from "node:crypto";
+import { OperatorApiClient } from "./api-client";
+import { currentConnection } from "./connection";
+import { getResolvedConfigPath } from "./config-paths";
+import { gitProviderCatalog } from "./generated/GitProviderCatalog";
 import { showEnvVarInstructions } from "./kanban-onboarding";
+import { SerialQueue } from "./serial-queue";
 
-const execAsync = promisify(exec);
+const runFile = promisify(execFile);
+const writes = new SerialQueue();
+export const gitChoices = gitProviderCatalog.filter((provider) => provider.onboardable);
+type GitChoice = (typeof gitChoices)[number];
+const localTools = {
+  github: { host: "github.com", cli: "gh" },
+  gitlab: { host: "gitlab.com", cli: "glab" },
+  forgejo: { host: "codeberg.org", cli: "tea" },
+  gitea: { host: "gitea.com", cli: "tea" },
+} satisfies Record<GitChoice["slug"], { host: string; cli: string }>;
 
-/**
- * Detect a CLI tool in PATH, return its path or null
- */
-async function findCliTool(tool: string): Promise<string | null> {
-  const whichCmd = process.platform === "win32" ? "where" : "which";
+function origin(value: string): URL {
+  const url = new URL(value.includes("://") ? value : `https://${value}`);
+  if (
+    url.protocol !== "https:" ||
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash ||
+    url.pathname !== "/"
+  ) {
+    throw new Error("Enter an HTTPS origin without credentials or a path.");
+  }
+  return url;
+}
+
+async function readConfig(file: string) {
+  const { parse } = await import("smol-toml");
   try {
-    const { stdout } = await execAsync(`${whichCmd} ${tool}`);
-    return stdout.trim().split("\n")[0] ?? null;
-  } catch {
-    return null;
+    return parse(await fs.readFile(file, "utf8"));
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") {
+      return {};
+    }
+    throw error;
   }
 }
 
-/**
- * Try to get a token from a CLI tool (gh auth token, glab auth token)
- */
-async function getCliToken(command: string): Promise<string | null> {
-  try {
-    const { stdout } = await execAsync(command);
-    const token = stdout.trim();
-    return token || null;
-  } catch {
-    return null;
-  }
+function table(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" && !Array.isArray(value) ? { ...value } : {};
 }
 
-/**
- * Smart-merge git config into config.toml.
- *
- * Reads existing config, updates [git] and provider sub-sections,
- * preserves branch_format and use_worktrees if already set.
- */
-async function writeGitConfig(
-  provider: string,
-  providerSection: Record<string, unknown>,
-): Promise<boolean> {
-  try {
-    const configDir = path.dirname(getResolvedConfigPath());
-    await fs.mkdir(configDir, { recursive: true });
-  } catch {
-    // directory may already exist
-  }
-
-  const configPath = getResolvedConfigPath();
-  let existing = "";
-  try {
-    existing = await fs.readFile(configPath, "utf-8");
-  } catch {
-    // file doesn't exist yet
-  }
-
-  try {
-    const { parse, stringify } = await import("smol-toml");
-    const config = existing.trim() ? (parse(existing) as Record<string, unknown>) : {};
-
-    // Preserve existing git settings
-    const existingGit = (config.git ?? {}) as Record<string, unknown>;
-    const mergedGit: Record<string, unknown> = {
-      ...existingGit,
-      provider,
-    };
-
-    // Merge provider sub-section
-    const existingProvider = (existingGit[provider] ?? {}) as Record<string, unknown>;
-    mergedGit[provider] = { ...existingProvider, ...providerSection };
-
-    config.git = mergedGit;
-    const output = stringify(config);
-    await fs.writeFile(configPath, output, "utf-8");
-    return true;
-  } catch (err) {
-    void vscode.window.showErrorMessage(
-      `Failed to write git config: ${err instanceof Error ? err.message : String(err)}`,
-    );
-    return false;
-  }
-}
-
-/**
- * GitHub onboarding flow
- *
- * 1. Detect gh CLI -> grab token silently
- * 2. Fall back to manual PAT input
- * 3. Validate via GitHub API
- * 4. Write config
- */
-export async function onboardGitHub(): Promise<void> {
-  if (await guardRemoteCommand("operator.configureGitHub", undefined)) {
+async function configure(provider: GitChoice, connection: ReturnType<typeof currentConnection>) {
+  const { slug, label } = provider;
+  const tool = localTools[slug];
+  const { selection, assessment, signal } = connection;
+  const connected = Boolean(assessment?.connected);
+  if (!connected && selection.kind === "hosted") {
+    await vscode.commands.executeCommand("operator.chooseConnection");
     return;
   }
-
-  let token: string | undefined;
-
-  // Try gh CLI first
-  const ghPath = await findCliTool("gh");
-  if (ghPath) {
-    token = (await getCliToken("gh auth token")) ?? undefined;
-    if (token) {
-      void vscode.window.showInformationMessage("Found GitHub token from gh CLI.");
+  const client = connected ? new OperatorApiClient(connection.origin) : undefined;
+  const file = client ? undefined : getResolvedConfigPath();
+  if (!client && !file) {
+    throw new Error("Select an Operator working directory before configuring Git.");
+  }
+  const server = client
+    ? (await client.listGitProviders()).find((row) => row.slug === slug)
+    : undefined;
+  if (client && !server?.host) {
+    throw new Error("Update Operator to use native Git setup on this connection.");
+  }
+  const previous = file ? table(table((await readConfig(file)).git)[slug]) : {};
+  const defaultHost =
+    server?.host ?? (typeof previous.host === "string" ? previous.host : tool.host);
+  if (server?.state === "cli-missing") {
+    throw new Error(`Install ${server.command} on Operator and retry. ${server.action_url}`);
+  }
+  if (file) {
+    try {
+      await runFile(tool.cli, ["--version"]);
+    } catch {
+      throw new Error(`Install ${tool.cli} on this machine and retry.`);
     }
   }
-
-  // Fall back to manual input
-  if (!token) {
-    if (!ghPath) {
-      // CLI not installed - open install page
-      await vscode.env.openExternal(vscode.Uri.parse("https://cli.github.com/"));
-      void vscode.window.showInformationMessage(
-        "Install the GitHub CLI (gh), then re-run this command to connect.",
-      );
-      return;
-    }
-
-    // CLI installed but not authenticated - open PAT creation page, then prompt
-    await vscode.env.openExternal(
-      vscode.Uri.parse("https://github.com/settings/personal-access-tokens/new"),
-    );
-
-    token =
-      (await vscode.window.showInputBox({
-        title: "GitHub Authentication",
-        prompt: "gh CLI found but not authenticated. Enter a GitHub Personal Access Token:",
-        password: true,
-        ignoreFocusOut: true,
-        placeHolder: "ghp_...",
-      })) ?? undefined;
-
-    if (!token) {
-      return;
-    }
-  }
-
-  // Validate token
-  const user = await vscode.window.withProgress(
-    { location: vscode.ProgressLocation.Notification, title: "Validating GitHub token..." },
-    async () => {
-      try {
-        const response = await fetch("https://api.github.com/user", {
-          headers: { Authorization: `Bearer ${token}` },
+  const input =
+    slug === "github"
+      ? defaultHost
+      : await vscode.window.showInputBox({
+          title: `${label} host`,
+          value: defaultHost,
+          ignoreFocusOut: true,
         });
-        if (response.ok) {
-          return (await response.json()) as { login: string };
-        }
-      } catch {
-        // validation failed
-      }
-      return null;
-    },
-  );
-
-  if (!user) {
-    void vscode.window.showErrorMessage(
-      "GitHub token validation failed. Check your token and try again.",
-    );
+  if (!input || signal.aborted) {
     return;
   }
-
-  // Write config
-  const written = await writeGitConfig("github", {
-    enabled: true,
-    token_env: "GITHUB_TOKEN",
-  });
-  if (!written) {
-    return;
+  const url = origin(input);
+  const tokenEnv =
+    server?.token_env ||
+    (typeof previous.token_env === "string" && previous.token_env) ||
+    `${slug.toUpperCase()}_TOKEN`;
+  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(tokenEnv)) {
+    throw new Error("Invalid configured token variable name.");
   }
-
-  // Set env var for current session
-  process.env["GITHUB_TOKEN"] = token;
-
-  void vscode.window.showInformationMessage(
-    `GitHub connected as ${user.login}! Config written to ${getResolvedConfigPath()}`,
-  );
-
-  await showEnvVarInstructions(`export GITHUB_TOKEN="<your-token>"`);
-}
-
-/**
- * GitLab onboarding flow
- *
- * 1. Ask for host (default gitlab.com)
- * 2. Detect glab CLI -> grab token silently
- * 3. Fall back to manual PAT input
- * 4. Validate via GitLab API
- * 5. Write config
- */
-export async function onboardGitLab(): Promise<void> {
-  if (await guardRemoteCommand("operator.configureGitLab", undefined)) {
-    return;
-  }
-
-  // Ask for host
-  const host =
-    (await vscode.window.showInputBox({
-      title: "GitLab Host",
-      prompt: "Enter your GitLab instance URL",
-      value: "gitlab.com",
-      ignoreFocusOut: true,
-      placeHolder: "gitlab.com or your self-hosted domain",
-    })) ?? undefined;
-
-  if (!host) {
-    return;
-  }
-
   let token: string | undefined;
-
-  // Try glab CLI first
-  const glabPath = await findCliTool("glab");
-  if (glabPath) {
-    token = (await getCliToken("glab auth token")) ?? undefined;
-    if (token) {
-      void vscode.window.showInformationMessage("Found GitLab token from glab CLI.");
+  const useServerLogin =
+    server?.state === "authenticated" && url.origin === origin(defaultHost).origin;
+  if (!useServerLogin) {
+    if (file && (slug === "github" || slug === "gitlab")) {
+      token = (
+        await runFile(tool.cli, ["auth", "token", "--hostname", url.host]).catch(() => undefined)
+      )?.stdout.trim();
     }
-  }
-
-  // Fall back to manual input
-  if (!token) {
-    if (!glabPath) {
-      // CLI not installed - open install page
-      await vscode.env.openExternal(vscode.Uri.parse("https://docs.gitlab.com/cli"));
-      void vscode.window.showInformationMessage(
-        "Install the GitLab CLI (glab), then re-run this command to connect.",
-      );
-      return;
-    }
-
-    // CLI installed but not authenticated - open PAT creation page, then prompt
-    await vscode.env.openExternal(
-      vscode.Uri.parse("https://gitlab.com/-/user_settings/personal_access_tokens"),
-    );
-
-    token =
-      (await vscode.window.showInputBox({
-        title: "GitLab Authentication",
-        prompt: "glab CLI found but not authenticated. Enter a GitLab Personal Access Token:",
-        password: true,
-        ignoreFocusOut: true,
-        placeHolder: "glpat-...",
-      })) ?? undefined;
-
-    if (!token) {
+    token ||= await vscode.window.showInputBox({
+      title: `${label} authentication`,
+      prompt: `Enter a personal access token for ${url.origin} (${tokenEnv}).`,
+      password: true,
+      ignoreFocusOut: true,
+    });
+    if (!token || signal.aborted) {
       return;
     }
   }
-
-  // Validate token
-  const apiHost = host.includes("://") ? host : `https://${host}`;
-  const user = await vscode.window.withProgress(
-    { location: vscode.ProgressLocation.Notification, title: "Validating GitLab token..." },
-    async () => {
+  signal.throwIfAborted();
+  if (client) {
+    await client.saveGitProvider({ provider: slug, host: url.origin, token_env: tokenEnv, token });
+  } else if (file && token) {
+    const target =
+      slug === "github"
+        ? "https://api.github.com/user"
+        : new URL(slug === "gitlab" ? "/api/v4/user" : "/api/v1/user", url).href;
+    const headers =
+      slug === "gitlab"
+        ? { "Private-Token": token }
+        : { Authorization: `${slug === "github" ? "Bearer" : "token"} ${token}` };
+    const response = await fetch(target, {
+      headers: new Headers(Object.entries(headers)),
+      redirect: "error",
+      signal,
+    });
+    if (!response.ok) {
+      throw new Error(`${label} rejected authentication at ${url.host} (HTTP ${response.status}).`);
+    }
+    const account = table(await response.json());
+    if (typeof account[slug === "gitlab" ? "username" : "login"] !== "string") {
+      throw new Error("Unexpected provider authentication response.");
+    }
+    await writes.run(async () => {
+      const config = await readConfig(file);
+      const git = table(config.git);
+      const forge = {
+        ...table(git[slug]),
+        enabled: true,
+        token_env: tokenEnv,
+        ...(slug === "github" ? {} : { host: slug === "gitlab" ? url.host : url.origin }),
+      };
+      const { stringify } = await import("smol-toml");
+      const data = stringify({ ...config, git: { ...git, provider: slug, [slug]: forge } });
+      await fs.mkdir(path.dirname(file), { recursive: true });
+      const tmp = `${file}.${randomUUID()}`;
       try {
-        const response = await fetch(`${apiHost}/api/v4/user`, {
-          headers: { "Private-Token": token },
-        });
-        if (response.ok) {
-          return (await response.json()) as { username: string };
-        }
-      } catch {
-        // validation failed
+        await fs.writeFile(tmp, data, { flag: "wx", mode: 0o600 });
+        signal.throwIfAborted();
+        await fs.rename(tmp, file);
+      } finally {
+        await fs.rm(tmp, { force: true });
       }
-      return null;
-    },
-  );
-
-  if (!user) {
-    void vscode.window.showErrorMessage(
-      "GitLab token validation failed. Check your token and host, then try again.",
-    );
-    return;
+    });
+    process.env[tokenEnv] = token;
   }
-
-  // Write config
-  const written = await writeGitConfig("gitlab", {
-    enabled: true,
-    token_env: "GITLAB_TOKEN",
-    host,
-  });
-  if (!written) {
-    return;
+  if (!signal.aborted) {
+    void vscode.window.showInformationMessage(`${label} configuration saved for ${url.host}.`);
+    if (client) {
+      void vscode.window.showInformationMessage(
+        `Set ${tokenEnv} in the Operator server environment to keep credentials across restarts.`,
+      );
+    } else {
+      await showEnvVarInstructions(`export ${tokenEnv}="<your-token>"`);
+    }
   }
-
-  // Set env var for current session
-  process.env["GITLAB_TOKEN"] = token;
-
-  void vscode.window.showInformationMessage(
-    `GitLab connected as ${user.username}! Config written to ${getResolvedConfigPath()}`,
-  );
-
-  await showEnvVarInstructions(`export GITLAB_TOKEN="<your-token>"`);
 }
 
-/**
- * Entry point: let user pick GitHub or GitLab, then route to the right flow
- */
-export async function startGitOnboarding(): Promise<void> {
-  if (await guardRemoteCommand("operator.startGitOnboarding", undefined)) {
+export async function startGitOnboarding(slug?: string): Promise<void> {
+  const connection = currentConnection();
+  if (connection.selection.kind === "undecided" || connection.selection.kind === "invalid") {
+    await vscode.commands.executeCommand("operator.chooseConnection");
     return;
   }
-
-  const choice = await vscode.window.showQuickPick(
-    [
-      { label: "GitHub", description: "Connect to github.com", detail: "github" },
-      { label: "GitLab", description: "Connect to gitlab.com or self-hosted", detail: "gitlab" },
-      { label: "Gitea", description: "Connect through Operator setup", detail: "gitea" },
-      { label: "Forgejo", description: "Connect through Operator setup", detail: "forgejo" },
-      { label: "Skip", description: "Configure later" },
-    ],
-    {
-      title: "Connect Git Provider",
-      placeHolder: "Select a git hosting provider",
-      ignoreFocusOut: true,
-    },
-  );
-
-  if (!choice || choice.label === "Skip") {
+  const choice =
+    slug === undefined
+      ? await vscode.window.showQuickPick(gitChoices, { title: "Connect Git Provider" })
+      : gitChoices.find((provider) => provider.slug === slug);
+  if (!choice || connection.signal.aborted) {
     return;
   }
-
-  if (choice.detail === "github") {
-    await onboardGitHub();
-  } else if (choice.detail === "gitea" || choice.detail === "forgejo") {
-    const workDir = resolveWorkingDirectory();
-    await openOperatorUi(workDir ? path.join(workDir, ".tickets") : undefined, "setup");
-  } else if (choice.detail === "gitlab") {
-    await onboardGitLab();
+  try {
+    await configure(choice, connection);
+  } catch (error) {
+    if (!connection.signal.aborted) {
+      void vscode.window.showErrorMessage(
+        error instanceof Error ? error.message : "Git setup failed.",
+      );
+    }
   }
 }

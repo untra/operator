@@ -14,26 +14,31 @@ import {
   normalizeFailureMessage,
   currentConnection,
   serverOrigin,
-  swaggerUrl,
+  PICK_LOCAL,
+  PICK_REMOTE,
 } from "../connection";
 import { headerCommand } from "../command-policy";
 import { getOperatorPath, getOperatorVersion } from "../operator-binary";
 import * as mcpConnect from "../mcp-connect";
-import type { McpRegistrationPresence } from "../mcp-connect";
+import { sessionWrapper } from "./config-section";
 
-const CONNECTION_PRESENTATION = {
-  Green: { description: "All connected", icon: "pass" },
-  Yellow: { description: "Partial", icon: "warning" },
-  Red: { description: "Disconnected", icon: "error" },
-  Gray: { description: "Disconnected", icon: "error" },
-};
+const CONNECTION_ICONS = {
+  api: "operator-openapi",
+  webUi: "device-desktop",
+  webhook: "operator-webhook",
+  mcp: "operator-mcp",
+} as const;
 
-const DEFAULT_WRAPPER = "vscode";
-const NO_REGISTRATION: McpRegistrationPresence = {
-  vscodeWorkspace: false,
-  workspacePortable: false,
-  copilotGlobal: false,
-  cursor: false,
+const WEB_UI_TIMEOUT_MS = 3000;
+type WebUiState = "ready" | "missing" | "placeholder" | "unknown";
+interface McpRow {
+  description: string;
+  tooltip: string;
+  command?: vscode.Command;
+}
+const API_REQUIRED = {
+  description: "API required",
+  tooltip: "Connect the Operator API to check MCP registration.",
 };
 
 interface BinaryStatus {
@@ -49,10 +54,9 @@ interface ConnectionResult {
   webhookStatus: WebhookStatus;
   apiStatus: ApiStatus;
   binary: BinaryStatus;
-  mcpPresence: McpRegistrationPresence;
-  workspaceStdio?: boolean;
+  mcp: McpRow;
   wrapperType: string;
-  webUiAvailable: boolean;
+  webUi: WebUiState;
 }
 
 function initialResult(selection: ConnectionSelection): ConnectionResult {
@@ -63,9 +67,9 @@ function initialResult(selection: ConnectionSelection): ConnectionResult {
     webhookStatus: { running: false },
     apiStatus: { connected: false },
     binary: {},
-    mcpPresence: NO_REGISTRATION,
-    wrapperType: DEFAULT_WRAPPER,
-    webUiAvailable: false,
+    mcp: API_REQUIRED,
+    wrapperType: "Unknown",
+    webUi: "unknown",
   };
 }
 
@@ -82,38 +86,74 @@ function checkWebhook(server: SectionContext["webhookServer"]): WebhookStatus {
   return server?.isRunning() ? { running: true, port: server.getPort() } : { running: false };
 }
 
-async function checkWrapperType(ctx: SectionContext): Promise<string> {
+async function checkWebUi(url: string, signal: AbortSignal): Promise<WebUiState> {
   try {
-    const config = await ctx.readConfigToml();
-    const sessions = config.sessions as Record<string, unknown> | undefined;
-    return typeof sessions?.wrapper === "string" && sessions.wrapper
-      ? sessions.wrapper
-      : DEFAULT_WRAPPER;
+    const res = await fetch(url, {
+      signal: AbortSignal.any([signal, AbortSignal.timeout(WEB_UI_TIMEOUT_MS)]),
+    });
+    if (res.status === 404) {
+      return "missing";
+    }
+    if (!res.ok || !res.headers.get("content-type")?.includes("text/html")) {
+      return "unknown";
+    }
+    const html = await res.text();
+    if (html.includes("operator:placeholder")) {
+      return "placeholder";
+    }
+    return html.includes("<title>Operator</title>") && html.includes('id="root"')
+      ? "ready"
+      : "unknown";
   } catch {
-    return DEFAULT_WRAPPER;
+    return "unknown";
   }
 }
 
-async function checkWebUi(url: string, signal: AbortSignal): Promise<boolean> {
-  try {
-    const res = await fetch(url, { signal });
-    return res.ok && (res.headers.get("content-type") || "").includes("text/html");
-  } catch {
-    return false;
-  }
-}
-
-async function checkMcp(api: ApiStatus, remote: boolean): Promise<McpRegistrationPresence> {
+async function checkMcp(
+  api: ApiStatus,
+  remote: boolean,
+  host: mcpConnect.HostApp,
+): Promise<McpRow> {
   if (!api.connected || !api.url) {
-    return NO_REGISTRATION;
+    return API_REQUIRED;
+  }
+  if (remote && host === "cursor") {
+    return {
+      description: "Unsupported in Cursor",
+      tooltip: "Remote Operator uses SSE. The Cursor integration requires stdio.",
+    };
   }
   try {
     const descriptor = await mcpConnect.fetchMcpDescriptor(api.url);
-    return await mcpConnect.inspectMcpRegistration(
+    if (host === "cursor" && !descriptor.stdio) {
+      return {
+        description: "Stdio required",
+        tooltip: "Enable the Operator stdio entrypoint to register MCP in Cursor.",
+      };
+    }
+    const presence = await mcpConnect.inspectMcpRegistration(
       remote ? { ...descriptor, stdio: undefined } : descriptor,
+      host,
     );
+    const status = mcpConnect.mcpStatusDescription(
+      presence,
+      host,
+      mcpConnect.isVscodeWorkspaceStdio(),
+    );
+    return {
+      description: status.connected ? `Registered · ${status.description}` : status.description,
+      tooltip: status.tooltip,
+      command: {
+        command: "operator.connectMcpServer",
+        title: status.connected ? "Reconnect MCP Server" : "Connect MCP Server",
+      },
+    };
   } catch {
-    return NO_REGISTRATION;
+    return {
+      description: "Couldn't check",
+      tooltip: "Could not read the MCP descriptor or registration.",
+      command: { command: "operator.retryConnection", title: "Retry MCP check" },
+    };
   }
 }
 
@@ -128,16 +168,19 @@ async function checkConnection(
   if (selection.kind === "local") {
     result.binary = await checkBinary(ctx);
     result.webhookStatus = checkWebhook(ctx.webhookServer);
-    result.wrapperType = await checkWrapperType(ctx);
+    result.wrapperType = sessionWrapper(await ctx.readConfigToml());
   }
   if (origin) {
     result.apiStatus =
       assessment ??
       (await assessConnection(selection, origin, ctx.ticketsDir, ctx.extensionContext));
-    result.webUiAvailable = result.apiStatus.connected && (await checkWebUi(origin, signal));
+    if (result.apiStatus.connected) {
+      [result.webUi, result.mcp] = await Promise.all([
+        checkWebUi(origin, signal),
+        checkMcp(result.apiStatus, selection.kind === "hosted", result.host),
+      ]);
+    }
   }
-  result.mcpPresence = await checkMcp(result.apiStatus, selection.kind === "hosted");
-  result.workspaceStdio = mcpConnect.isVscodeWorkspaceStdio();
   return result;
 }
 
@@ -172,10 +215,20 @@ export class ConnectionsSection implements StatusSection {
   getTopLevelItem(ctx: SectionContext): StatusItem {
     const { selection, hasWorkingDirectory } = this.result;
     const health = this.health();
+    const services = [];
+    if (this.isApiConnected) {
+      services.push("API");
+    }
+    if (this.result.webhookStatus.running) {
+      services.push(services.length ? "webhook" : "Webhook");
+    }
     return new StatusItem({
       label: "Connections",
       ...(ctx.configReady
-        ? CONNECTION_PRESENTATION[health]
+        ? {
+            description: services.length ? `${services.join(" and ")} connected` : "Disconnected",
+            icon: health === "Green" ? "pass" : health === "Yellow" ? "warning" : "error",
+          }
         : { description: "Not Ready", icon: "debug-configure" }),
       collapsibleState: vscode.TreeItemCollapsibleState.Collapsed,
       sectionId: this.sectionId,
@@ -189,24 +242,20 @@ export class ConnectionsSection implements StatusSection {
   }
 
   getChildren(ctx: SectionContext, _element?: StatusItem): StatusItem[] {
-    const {
-      selection,
-      wrapperType,
-      apiStatus,
-      binary,
-      webUiAvailable,
-      webhookStatus,
-      host,
-      mcpPresence,
-      workspaceStdio,
-    } = this.result;
+    const { selection, wrapperType, apiStatus, binary, webUi, webhookStatus, mcp } = this.result;
     const remote = selection.kind === "hosted";
     const choose = new StatusItem({
       label:
         selection.kind === "undecided" ? "Connect Operator to This Workspace" : "Choose Connection",
       icon: "plug",
       description:
-        selection.kind === "invalid" ? normalizeFailureMessage(selection.reason) : undefined,
+        selection.kind === "invalid"
+          ? normalizeFailureMessage(selection.reason)
+          : remote
+            ? PICK_REMOTE
+            : selection.kind === "local"
+              ? PICK_LOCAL
+              : undefined,
       command: { command: CHOOSE_CONNECTION_COMMAND, title: "Choose Connection" },
       sectionId: this.sectionId,
     });
@@ -216,32 +265,27 @@ export class ConnectionsSection implements StatusSection {
     const configuredBoth = ctx.configReady;
 
     // 1. Session Wrapper
-    const isVscodeWrapper = wrapperType === DEFAULT_WRAPPER;
+    const isVscodeWrapper = wrapperType === "vscode";
     const wrapperItem = new StatusItem({
       label: "Session Wrapper",
       description: isVscodeWrapper ? "VS Code Terminal" : wrapperType,
       icon: isVscodeWrapper ? "pass" : "terminal",
       tooltip: isVscodeWrapper
         ? "Sessions route through the VS Code webhook to managed terminals"
-        : `CLI launches use ${wrapperType}. Extension launches use VS Code terminals.`,
+        : wrapperType === "Unknown"
+          ? "Could not read the session wrapper from the Operator configuration."
+          : `CLI launches use ${wrapperType}. Extension launches use VS Code terminals.`,
       sectionId: this.sectionId,
     });
 
     // 2. API Version
     let versionItem: StatusItem;
     const origin = apiStatus.url ? serverOrigin(apiStatus.url) : undefined;
-    const docs = apiStatus.url ? swaggerUrl(apiStatus.url) : undefined;
-    if (apiStatus.connected && apiStatus.version && docs) {
+    if (apiStatus.connected && apiStatus.version) {
       versionItem = new StatusItem({
         label: "Operator",
         description: `Version ${apiStatus.version}`,
         icon: "versions",
-        tooltip: "Open Swagger UI",
-        command: {
-          command: "vscode.open",
-          title: "Open Swagger UI",
-          arguments: [vscode.Uri.parse(docs)],
-        },
         sectionId: this.sectionId,
       });
     } else if (remote) {
@@ -292,7 +336,8 @@ export class ConnectionsSection implements StatusSection {
         description: remote
           ? [apiStatus.subject, apiStatus.url].filter(Boolean).join(" · ")
           : `Connected locally · ${ctx.ticketsDir ?? apiStatus.url}`,
-        icon: "pass",
+        icon: CONNECTION_ICONS.api,
+        command: { command: "operator.openApiSpec", title: "Open OpenAPI specification" },
         tooltip: apiStatus.directoryName
           ? `Operator REST API at ${apiStatus.url} (serves '${apiStatus.directoryName}')`
           : `Operator REST API at ${apiStatus.url}`,
@@ -302,7 +347,7 @@ export class ConnectionsSection implements StatusSection {
       apiItem = new StatusItem({
         label: "API",
         description: remote ? `Sign in to ${apiStatus.url}` : "Retry Local Connection",
-        icon: "key",
+        icon: CONNECTION_ICONS.api,
         tooltip: !remote
           ? `Check the daemon registration in ${ctx.ticketsDir ?? "the selected configuration"} and retry.`
           : `The Operator API ${apiStatus.mismatch.detail}. ` +
@@ -317,7 +362,7 @@ export class ConnectionsSection implements StatusSection {
         label: "API",
         description: "Access required",
         tooltip: apiStatus.mismatch.detail,
-        icon: "lock",
+        icon: CONNECTION_ICONS.api,
         sectionId: this.sectionId,
       });
     } else if (apiStatus.mismatch) {
@@ -326,7 +371,7 @@ export class ConnectionsSection implements StatusSection {
       apiItem = new StatusItem({
         label: "API",
         description: mismatch.kind === "version" ? "Version mismatch" : "Different configuration",
-        icon: "warning",
+        icon: CONNECTION_ICONS.api,
         tooltip: `An Operator API on this port ${mismatch.detail}. ${
           mismatch.kind === "version"
             ? "Check the configured Operator executable and server version."
@@ -338,11 +383,20 @@ export class ConnectionsSection implements StatusSection {
         },
         sectionId: this.sectionId,
       });
+    } else if (apiStatus.reachable) {
+      apiItem = new StatusItem({
+        label: "API",
+        description: "Server responded · check failed",
+        icon: CONNECTION_ICONS.api,
+        tooltip: apiStatus.failedCheck ?? "Could not verify the API connection.",
+        command: { command: "operator.retryConnection", title: "Retry connection" },
+        sectionId: this.sectionId,
+      });
     } else if (remote) {
       apiItem = new StatusItem({
         label: "API",
         description: apiStatus.url ? "Can't reach" : "Not configured",
-        icon: "error",
+        icon: CONNECTION_ICONS.api,
         tooltip: apiStatus.url
           ? `Can't reach Operator at ${apiStatus.url}.`
           : "Run Operator: Choose Connection and enter the server's https address.",
@@ -353,7 +407,7 @@ export class ConnectionsSection implements StatusSection {
       apiItem = new StatusItem({
         label: "API",
         description: configuredBoth ? "Start Local Operator" : "Not Ready",
-        icon: "error",
+        icon: CONNECTION_ICONS.api,
         tooltip: configuredBoth
           ? "Click to start Operator API server"
           : "Complete configuration first",
@@ -368,43 +422,44 @@ export class ConnectionsSection implements StatusSection {
     }
 
     // 4. Web UI
-    const webUiItem =
-      webUiAvailable && origin
-        ? new StatusItem({
-            label: "Web UI",
-            description: origin,
-            icon: "pass",
-            tooltip: "Click to open the embedded web UI in browser",
-            command: {
-              command: "vscode.open",
-              title: "Open Web UI",
-              arguments: [vscode.Uri.parse(origin)],
-            },
-            sectionId: this.sectionId,
-          })
-        : new StatusItem({
-            label: "Web UI",
-            description: apiStatus.connected ? "Not available" : "API required",
-            icon: "circle-slash",
-            tooltip: apiStatus.connected
-              ? "The embedded web UI requires the binary to be built with --features embed-ui"
-              : "Start the Operator API to enable the web UI",
-            sectionId: this.sectionId,
-          });
+    const webUiLabels = {
+      ready: origin,
+      unknown: "Couldn't verify Web UI",
+      missing: "Not available",
+      placeholder: "Placeholder",
+    };
+    const canOpenUi = apiStatus.connected && (webUi === "ready" || webUi === "unknown");
+    const webUiItem = new StatusItem({
+      label: "Web UI",
+      description: apiStatus.connected ? webUiLabels[webUi] : "API required",
+      icon: CONNECTION_ICONS.webUi,
+      tooltip:
+        webUi === "placeholder"
+          ? "The server includes a placeholder. Build the Operator web UI to enable the dashboard."
+          : undefined,
+      command: canOpenUi ? { command: "operator.openUi", title: "Open Web UI" } : undefined,
+      sectionId: this.sectionId,
+    });
 
     // 5. Webhook Connection
     const webhookItem = webhookStatus.running
       ? new StatusItem({
           label: "Webhook",
           description: `Running${webhookStatus.port ? ` :${webhookStatus.port}` : ""}`,
-          icon: "pass",
-          tooltip: `Webhook bridge: Operator API \u2192 VS Code terminals (port ${webhookStatus.port})`,
+          icon: CONNECTION_ICONS.webhook,
+          tooltip:
+            "Configure the preferred webhook port. Changes take effect after reloading the window.",
+          command: {
+            command: "workbench.action.openSettings",
+            title: "Configure preferred webhook port",
+            arguments: ["operator.webhookPort"],
+          },
           sectionId: this.sectionId,
         })
       : new StatusItem({
           label: "Webhook",
           description: configuredBoth ? `Stopped` : "Not Ready",
-          icon: "circle-slash",
+          icon: CONNECTION_ICONS.webhook,
           tooltip: configuredBoth
             ? "Click to start webhook server"
             : "Complete configuration first",
@@ -417,45 +472,12 @@ export class ConnectionsSection implements StatusSection {
           sectionId: this.sectionId,
         });
 
-    // 5. MCP Connection
-    const mcpStatus = mcpConnect.mcpStatusDescription(mcpPresence, host, workspaceStdio);
-    let mcpItem: StatusItem;
-    const mcpTooltip = mcpStatus.tooltip;
-    if (mcpStatus.connected) {
-      mcpItem = new StatusItem({
-        label: "MCP",
-        description: `Registered · ${mcpStatus.description}`,
-        icon: "pass",
-        tooltip: mcpTooltip,
-        command: apiStatus.connected
-          ? {
-              command: "operator.connectMcpServer",
-              title: "Reconnect MCP Server",
-            }
-          : undefined,
-        sectionId: this.sectionId,
-      });
-    } else if (apiStatus.connected) {
-      mcpItem = new StatusItem({
-        label: "MCP",
-        description: mcpStatus.description,
-        icon: "plug",
-        tooltip: mcpTooltip,
-        command: {
-          command: "operator.connectMcpServer",
-          title: "Connect MCP Server",
-        },
-        sectionId: this.sectionId,
-      });
-    } else {
-      mcpItem = new StatusItem({
-        label: "MCP",
-        description: "API required",
-        icon: "circle-slash",
-        tooltip: "Start the Operator API to enable MCP connection",
-        sectionId: this.sectionId,
-      });
-    }
+    const mcpItem = new StatusItem({
+      label: "MCP",
+      icon: CONNECTION_ICONS.mcp,
+      sectionId: this.sectionId,
+      ...mcp,
+    });
 
     const action = (label: string, command: string, description?: string) =>
       new StatusItem({

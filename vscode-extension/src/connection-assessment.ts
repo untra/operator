@@ -16,10 +16,13 @@ export async function assessConnection(
     return { connected: false, url };
   }
   const answered: ApiStatus = { connected: false, url, reachable: true };
+  let check = "Health check";
   try {
     if (selection.kind === "hosted") {
+      check = "Session check";
       answered.subject = (await client.currentSession()).subject;
     }
+    check = "Health check";
     let health;
     try {
       health =
@@ -42,6 +45,7 @@ export async function assessConnection(
       throw error;
     }
     if (selection.kind === "local") {
+      check = "Local executable check";
       const binary = await getOperatorPath(context);
       const mismatch = localAdoptMismatch({
         remote: false,
@@ -51,7 +55,7 @@ export async function assessConnection(
         foundDirectoryName: health.directory_name,
       });
       if (mismatch) {
-        return { ...answered, connected: false, mismatch };
+        return { ...answered, mismatch };
       }
     }
     return {
@@ -71,6 +75,10 @@ export async function assessConnection(
                 "Your account lacks access to this Operator profile. Contact your administrator.",
             }
           : undefined;
-    return { ...answered, connected: false, mismatch };
+    if (mismatch) {
+      return { ...answered, mismatch };
+    }
+    const detail = error instanceof ApiError ? ` (HTTP ${error.status})` : "";
+    return { ...answered, failedCheck: `${check} failed${detail}.` };
   }
 }

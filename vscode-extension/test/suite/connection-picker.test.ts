@@ -40,6 +40,23 @@ suite("runConnectionPicker()", () => {
     sinon.assert.notCalled(saveRemote);
   });
 
+  test("focuses the workspace mode and prefills its active remote origin", async () => {
+    const picker = sinon.stub(vscode.window, "showQuickPick").resolves(undefined);
+    const input = sinon.stub(vscode.window, "showInputBox").resolves(undefined);
+    const deps = { saveOff, saveLocal, saveRemote, userUrl: "https://other.example.com" };
+    for (const selection of [{ kind: "local" }, { kind: "hosted", origin }] as const) {
+      await runConnectionPicker({ ...deps, selection });
+      const items = picker.lastCall.args[0];
+      assert.ok(!("then" in items));
+      assert.equal(items[0]?.label, selection.kind === "local" ? PICK_LOCAL : PICK_REMOTE);
+      assert.equal(items[0]?.detail, "Current");
+    }
+    await runConnectionPicker({ ...deps, selection: { kind: "hosted", origin } }, PICK_REMOTE);
+    assert.equal(input.firstCall.args[0]?.value, origin);
+    sinon.assert.notCalled(saveRemote);
+    sinon.assert.notCalled(saveLocal);
+  });
+
   test("saves a normalized hosted origin", async () => {
     sinon.stub(vscode.window, "showInputBox").resolves(`${origin}/`);
     await runConnectionPicker({ saveOff, saveLocal, saveRemote }, PICK_REMOTE);

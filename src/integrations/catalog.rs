@@ -810,6 +810,23 @@ mod tests {
     }
 
     #[test]
+    fn export_bindings_git_provider_catalog() {
+        let providers: Vec<_> = all_integrations().into_iter()
+            .filter(|entry| entry.vertical == Vertical::Git)
+            .map(|entry| serde_json::json!({
+                "slug": entry.slug,
+                "configKey": if entry.slug == "azure" { "azuredevops" } else { entry.slug },
+                "label": entry.label,
+                "icon": entry.icon.map_or_else(|| "repo".to_owned(), |icon| format!("operator-{icon}")),
+                "onboardable": entry.is_public(),
+                "status": entry.status.label(),
+            })).collect();
+        let json = serde_json::to_string_pretty(&providers).unwrap();
+        std::fs::write(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("bindings/GitProviderCatalog.ts"),
+            format!("// Generated from the Rust integration catalog.\nexport const gitProviderCatalog = {json} as const;\n")).unwrap();
+    }
+
+    #[test]
     fn test_onboardable_git_is_the_alpha_or_better_set() {
         assert_eq!(
             slugs(Vertical::Git),

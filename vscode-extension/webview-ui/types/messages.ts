@@ -105,7 +105,7 @@ export type WebviewToExtensionMessage =
   | { type: "createIssueType"; request: CreateIssueTypeRequest }
   | { type: "updateIssueType"; key: string; request: UpdateIssueTypeRequest }
   | { type: "deleteIssueType"; key: string }
-  | { type: "openOperatorUi"; route: "issuetypes" | "projects" }
+  | { type: "openOperatorUi"; route: "issuetypes" | "projects" | "new-workflow" }
   | { type: "getModelProviders" }
   | { type: "probeProvider"; slug: string }
   | { type: "connectProvider"; slug: string }

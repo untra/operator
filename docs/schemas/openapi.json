@@ -12674,6 +12674,27 @@
           "other"
         ]
       },
+      "GroupReview": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/RecipeStage"
+          },
+          {
+            "type": "object",
+            "required": [
+              "group_by"
+            ],
+            "properties": {
+              "group_by": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        ]
+      },
       "HealthResponse": {
         "type": "object",
         "description": "Health check response",
@@ -15346,6 +15367,33 @@
             "type": "integer",
             "description": "Tickets waiting in queue",
             "minimum": 0
+          }
+        }
+      },
+      "RecipeStage": {
+        "type": "object",
+        "required": [
+          "name",
+          "workflow"
+        ],
+        "properties": {
+          "columns": {
+            "$ref": "#/components/schemas/BTreeMap"
+          },
+          "depends_on": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "name": {
+            "type": "string"
+          },
+          "shared": {
+            "$ref": "#/components/schemas/BTreeMap"
+          },
+          "workflow": {
+            "type": "string"
           }
         }
       },
@@ -18087,11 +18135,10 @@
       },
       "WorkflowRecipe": {
         "type": "object",
-        "description": "Reusable mapping from a named source to one collection-qualified workflow.",
+        "description": "Reusable mapping from a named source to collection-qualified workflows.",
         "required": [
           "source",
           "collection",
-          "workflow",
           "key_columns",
           "columns",
           "shared",
@@ -18103,6 +18150,17 @@
           },
           "columns": {
             "$ref": "#/components/schemas/BTreeMap"
+          },
+          "group_review": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/GroupReview",
+                "description": "One ticket per distinct group of submitted rows."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "include_legacy": {
             "type": [
@@ -18135,6 +18193,16 @@
           "source": {
             "type": "string"
           },
+          "stages": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/RecipeStage"
+            },
+            "description": "One ticket per stage for each row and repeat combination."
+          },
           "unresolved_labels": {
             "oneOf": [
               {
@@ -18147,7 +18215,10 @@
             ]
           },
           "workflow": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },

@@ -9,6 +9,9 @@ use utoipa::ToSchema;
 use super::batch::BatchItem;
 use crate::collections::fetch::sha256_hex;
 
+mod graph;
+pub use graph::{GroupReview, RecipeStage};
+
 pub type Record = BTreeMap<String, String>;
 pub(super) const MAX_EXPANDED_TICKETS: usize = 10_000;
 
@@ -21,7 +24,7 @@ pub enum LabelPolicy {
     UseSelected,
 }
 
-/// Reusable mapping from a named source to one collection-qualified workflow.
+/// Reusable mapping from a named source to collection-qualified workflows.
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, ToSchema, TS)]
 #[ts(export)]
 pub struct WorkflowRecipe {
@@ -35,7 +38,17 @@ pub struct WorkflowRecipe {
     #[ts(optional)]
     pub include_legacy: Option<bool>,
     pub collection: String,
-    pub workflow: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub workflow: Option<String>,
+    /// One ticket per stage for each row and repeat combination.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub stages: Option<Vec<RecipeStage>>,
+    /// One ticket per distinct group of submitted rows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub group_review: Option<GroupReview>,
     pub key_columns: Vec<String>,
     pub columns: Record,
     pub shared: Record,
@@ -47,6 +60,16 @@ pub struct WorkflowRecipe {
 pub struct WorkflowDataset {
     pub recipe: WorkflowRecipe,
     pub rows: Vec<Record>,
+}
+
+impl WorkflowRecipe {
+    pub fn ensure_board_workflow(&self) -> Result<&str> {
+        ensure!(
+            self.stages.is_none() && self.group_review.is_none(),
+            "Graph recipes require a dataset"
+        );
+        self.workflow.as_deref().context("Choose a workflow")
+    }
 }
 
 impl WorkflowDataset {
@@ -63,11 +86,32 @@ impl WorkflowDataset {
                 "Name the dataset for repeat imports"
             );
         }
+        match (&recipe.workflow, &recipe.stages) {
+            (Some(workflow), None) if recipe.group_review.is_none() => self.expand_workflow(
+                workflow,
+                &recipe.columns,
+                &recipe.shared,
+                MAX_EXPANDED_TICKETS,
+            ),
+            (None, Some(stages)) => self.expand_graph(stages),
+            _ => anyhow::bail!(
+                "Choose either a workflow or named stages; group_review requires stages"
+            ),
+        }
+    }
+
+    fn expand_workflow(
+        &self,
+        workflow: &str,
+        columns: &Record,
+        shared: &Record,
+        limit: usize,
+    ) -> Result<Vec<BatchItem>> {
+        let recipe = &self.recipe;
         let mut fields = BTreeSet::new();
-        for name in recipe
-            .columns
+        for name in columns
             .keys()
-            .chain(recipe.shared.keys())
+            .chain(shared.keys())
             .chain(recipe.repeat.keys())
         {
             ensure!(
@@ -90,7 +134,7 @@ impl WorkflowDataset {
                 .context("Too many combinations")?;
         }
         ensure!(
-            count <= MAX_EXPANDED_TICKETS,
+            count <= limit,
             "A batch supports up to {MAX_EXPANDED_TICKETS} tickets"
         );
         let mut keys = BTreeSet::new();
@@ -109,8 +153,8 @@ impl WorkflowDataset {
                 key.is_empty() || keys.insert(key.clone()),
                 "Duplicate source key in row {number}"
             );
-            let mut mapped = recipe.shared.clone();
-            for (field, column) in &recipe.columns {
+            let mut mapped = shared.clone();
+            for (field, column) in columns {
                 let value = row
                     .get(column)
                     .with_context(|| format!("Row {number} is missing mapped column {column}"))?;
@@ -137,13 +181,13 @@ impl WorkflowDataset {
                         &recipe.source,
                         &key,
                         &recipe.collection,
-                        &recipe.workflow,
+                        workflow,
                         &values,
                     ))?))
                 };
                 items.push(BatchItem {
                     reference: format!("row-{number}-{}", variant + 1),
-                    template: recipe.workflow.clone(),
+                    template: workflow.to_owned(),
                     collection: Some(recipe.collection.clone()),
                     record_identity: identity,
                     project: values.get("project").cloned(),

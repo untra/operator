@@ -2341,6 +2341,10 @@ export type TickReport = { status: CampaignStatus, launched: Array<string>, awai
 
 export type LabelPolicy = "review" | "skip" | "use_selected";
 
+export type RecipeStage = { name: string, workflow: string, columns?: { [key in string]: string }, shared?: { [key in string]: string }, depends_on?: Array<string>, };
+
+export type GroupReview = { group_by: Array<string>, name: string, workflow: string, columns?: { [key in string]: string }, shared?: { [key in string]: string }, depends_on?: Array<string>, };
+
 export type WorkflowRecipe = { source: string, 
 /**
  * Resolve board labels when set. Unmatched or ambiguous issues follow this policy.
@@ -2349,7 +2353,15 @@ unresolved_labels?: LabelPolicy,
 /**
  * Include new variants when adopting an issue already imported by legacy sync.
  */
-include_legacy?: boolean, collection: string, workflow: string, key_columns: Array<string>, columns: { [key in string]: string }, shared: { [key in string]: string }, repeat: { [key in string]: Array<string> }, };
+include_legacy?: boolean, collection: string, workflow?: string, 
+/**
+ * One ticket per stage for each row and repeat combination.
+ */
+stages?: Array<RecipeStage>, 
+/**
+ * One ticket per distinct group of submitted rows.
+ */
+group_review?: GroupReview, key_columns: Array<string>, columns: { [key in string]: string }, shared: { [key in string]: string }, repeat: { [key in string]: Array<string> }, };
 
 export type WorkflowDataset = { recipe: WorkflowRecipe, rows: Array<{ [key in string]: string }>, };
 

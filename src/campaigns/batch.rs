@@ -213,7 +213,7 @@ pub fn preview_with_registry(
             let mut deps = Vec::new();
             let mut errors = Vec::new();
             for dep in &item.depends_on {
-                if let Some(id) = by_ref.get(dep) {
+                if let Some(id) = by_ref.get(dep).or_else(|| previously_created.get(dep)) {
                     deps.push(id.clone());
                 } else if batch_ids.contains(dep.as_str())
                     || provider_ref(dep).is_some()
@@ -788,6 +788,45 @@ mod tests {
                 .len(),
             3
         );
+    }
+
+    #[test]
+    fn test_graph_import_waves_and_changed_group() {
+        let ws = Workspace::new();
+        let batch = |rows: &[&str]| {
+            serde_json::from_value::<BatchRequest>(json!({"dataset":{
+                "recipe":{"source":"inventory","collection":"dev_kanban","key_columns":["id"],
+                    "columns":{"summary":"id"},"shared":{"description":"Record findings"},"repeat":{},
+                    "stages":[{"name":"author","workflow":"TASK"},
+                        {"name":"evidence","workflow":"TASK","depends_on":["author"]}],
+                    "group_review":{"name":"review","workflow":"TASK","group_by":["language"],
+                        "columns":{"summary":"language"},"shared":{"description":"Record findings"},"depends_on":["evidence"]}},
+                "rows":rows.iter().map(|id|json!({"id":id,"language":"Rust"})).collect::<Vec<_>>()}}))
+            .unwrap().expanded().unwrap()
+        };
+        let mut request = batch(&["a", "b"]);
+        let planned = preview(&ws.config, &[], &request, false);
+        assert!(planned.valid, "{planned:?}");
+        assert_eq!(
+            planned.waves.iter().map(Vec::len).collect::<Vec<_>>(),
+            [2, 2, 1]
+        );
+        request.confirmation = Some(planned.confirmation);
+        create(&ws.config, &request).unwrap();
+        let existing = ws.tickets();
+        assert!(preview(&ws.config, &existing, &batch(&["b", "a"]), false)
+            .tickets
+            .is_empty());
+        let mut enlarged = batch(&["b", "c", "a"]);
+        let next = preview(&ws.config, &existing, &enlarged, false);
+        assert!(next.valid, "{next:?}");
+        assert_eq!(next.tickets.len(), 3);
+        let deps = &next.tickets.last().unwrap().depends_on;
+        assert_eq!(deps.len(), 3);
+        assert!(planned.waves[1].iter().all(|id| deps.contains(id)));
+        enlarged.confirmation = Some(next.confirmation);
+        create(&ws.config, &enlarged).unwrap();
+        assert!(ws.tickets().iter().any(|t| &t.depends_on == deps));
     }
 
     #[test]

@@ -52,7 +52,7 @@ export async function createTicketsFromSelection(ticketsDir: string | undefined)
     return;
   }
   const recipe = choose.recipe;
-  if (choose.description !== "Saved recipe") {
+  if (choose.description !== "Saved recipe" && recipe.workflow) {
     const workflow = await api.getIssueType(recipe.workflow, recipe.collection);
     const headers = Array.from(new Set(rows.flatMap(Object.keys)));
     const fields = workflow.fields

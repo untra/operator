@@ -166,6 +166,7 @@ impl BoardSelection {
         issues: &[ExternalIssue],
         mappings: &HashMap<String, String>,
     ) -> Result<Vec<BatchItem>> {
+        self.recipe.ensure_board_workflow()?;
         let wanted: BTreeSet<_> = self.issue_ids.iter().collect();
         ensure!(
             !wanted.is_empty() && wanted.len() == self.issue_ids.len(),
@@ -191,11 +192,13 @@ impl BoardSelection {
             if let Some(policy) = recipe.unresolved_labels {
                 let candidates = candidates(issue, mappings);
                 if candidates.len() == 1 {
-                    resolved.workflow = candidates
-                        .into_iter()
-                        .next()
-                        .expect("one candidate")
-                        .to_owned();
+                    resolved.workflow = Some(
+                        candidates
+                            .into_iter()
+                            .next()
+                            .expect("one candidate")
+                            .to_owned(),
+                    );
                 } else {
                     match policy {
                         super::recipe::LabelPolicy::Skip => continue,
@@ -287,6 +290,24 @@ impl BoardScope {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn test_board_selection_rejects_graph_recipe() {
+        let selection: BoardSelection = serde_json::from_value(json!({
+            "scope":{"provider":"linear","instance":"team","project":"board"},
+            "recipe":{"stages":[{"name":"author","workflow":"TASK"}],"collection":"dev_kanban",
+                "source":"cases","columns":{},"shared":{},"repeat":{},"key_columns":["id"]},
+            "issue_ids":["source"],"status_writers":{}
+        }))
+        .unwrap();
+        assert_eq!(
+            selection
+                .expand(&[], &HashMap::new())
+                .unwrap_err()
+                .to_string(),
+            "Graph recipes require a dataset"
+        );
+    }
 
     #[test]
     fn test_ambiguous_board_labels_follow_the_selected_policy() {

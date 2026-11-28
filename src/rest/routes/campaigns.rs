@@ -412,6 +412,10 @@ async fn expand_request(
 ) -> Result<BatchRequest, ApiError> {
     if let Some(board) = request.board.take() {
         require_board(state, &board.scope)?;
+        board
+            .recipe
+            .ensure_board_workflow()
+            .map_err(|e| ApiError::ValidationError(e.to_string()))?;
         if !board.status_writers.is_empty()
             && !board
                 .scope
@@ -469,7 +473,13 @@ pub async fn save_board_mapping(
         .registry
         .read()
         .await
-        .get_in(&mapping.recipe.collection, &mapping.recipe.workflow)
+        .get_in(
+            &mapping.recipe.collection,
+            mapping
+                .recipe
+                .ensure_board_workflow()
+                .map_err(|e| ApiError::ValidationError(e.to_string()))?,
+        )
         .is_none()
     {
         return Err(ApiError::NotFound("Workflow not found".into()));

@@ -46,7 +46,8 @@ fn compose(
     selected: Option<(&str, &str)>,
 ) -> Result<String> {
     println!("Create tickets / type /cancel to return");
-    let saved = recipe::saved(config)?;
+    let mut saved = recipe::saved(config)?;
+    saved.retain(|_, recipe| recipe.stages.is_none());
     let mut choices: Vec<_> = saved
         .keys()
         .map(|name| format!("Recipe / {name}"))
@@ -86,7 +87,9 @@ fn compose(
             unresolved_labels: None,
             include_legacy: None,
             collection: owner.clone(),
-            workflow: definition.key.clone(),
+            workflow: Some(definition.key.clone()),
+            stages: None,
+            group_review: None,
             key_columns: Vec::new(),
             columns: Record::new(),
             shared: Record::new(),
@@ -94,7 +97,10 @@ fn compose(
         }
     };
     let definition = registry
-        .get_in(&recipe.collection, &recipe.workflow)
+        .get_in(
+            &recipe.collection,
+            recipe.workflow.as_deref().context("Choose a workflow")?,
+        )
         .context("Workflow no longer exists")?;
     let source = ask("Enter a CSV or JSON file path, type /board for provider selection, or press Enter for one ticket")?;
     let mut board_data = None;

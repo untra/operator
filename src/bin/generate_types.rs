@@ -235,6 +235,8 @@ fn generate_typescript() -> String {
         operator::campaigns::runner::BlockReason::decl(&cfg),
         operator::services::campaign_runner::TickReport::decl(&cfg),
         operator::campaigns::recipe::LabelPolicy::decl(&cfg),
+        operator::campaigns::recipe::RecipeStage::decl(&cfg),
+        operator::campaigns::recipe::GroupReview::decl(&cfg),
         operator::campaigns::recipe::WorkflowRecipe::decl(&cfg),
         operator::campaigns::recipe::WorkflowDataset::decl(&cfg),
         operator::campaigns::board::BoardScope::decl(&cfg),

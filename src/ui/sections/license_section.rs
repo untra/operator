@@ -179,7 +179,7 @@ mod tests {
 
         assert_eq!(LicenseSection.health(&snapshot), SectionHealth::Gray);
         assert!(LicenseSection.description(&snapshot).starts_with("Free"));
-        assert!(LicenseSection.prerequisites().is_empty());
+        assert_eq!(LicenseSection.prerequisites(), []);
     }
 
     #[test]

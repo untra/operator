@@ -909,7 +909,7 @@ mod tests {
         dialog.domain_buf = "stale".to_string();
         dialog.show();
         assert!(dialog.visible);
-        assert!(dialog.domain_buf.is_empty());
+        assert_eq!(dialog.domain_buf, "");
         assert_eq!(dialog.state, KanbanOnboardingState::PickProvider);
     }
 
@@ -949,7 +949,7 @@ mod tests {
         let action = dialog.handle_key(KeyCode::Enter);
         assert_eq!(action, KanbanOnboardingAction::None);
         assert_eq!(dialog.state, KanbanOnboardingState::JiraDomain);
-        assert!(!dialog.error_message.is_empty());
+        assert_ne!(dialog.error_message, "");
     }
 
     #[test]
@@ -1095,7 +1095,7 @@ mod tests {
         dialog.set_error("Auth failed".to_string());
         dialog.handle_key(KeyCode::Enter);
         assert_eq!(dialog.state, KanbanOnboardingState::JiraToken);
-        assert!(dialog.error_message.is_empty());
+        assert_eq!(dialog.error_message, "");
     }
 
     #[test]

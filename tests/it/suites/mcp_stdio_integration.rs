@@ -126,6 +126,6 @@ async fn test_mcp_startup_fails_before_creating_state_when_registry_is_unwritabl
     assert!(!output.status.success());
     assert!(stderr.contains("Creating ownership directory"), "{stderr}");
     assert!(stderr.contains("registry-parent"), "{stderr}");
-    assert!(output.stdout.is_empty());
+    assert!(output.stdout.is_empty(), "{:?}", output.stdout);
     assert!(!state.exists());
 }

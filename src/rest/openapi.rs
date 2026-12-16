@@ -605,6 +605,40 @@ pub fn apply_contract_metadata(mut openapi: utoipa::openapi::OpenApi) -> utoipa:
     openapi
 }
 
+/// Sort `x-operator-*` extension keys alphabetically in every JSON object.
+fn sort_operator_extensions(value: &mut serde_json::Value) {
+    match value {
+        serde_json::Value::Object(map) => {
+            for child in map.values_mut() {
+                sort_operator_extensions(child);
+            }
+            let mut ext_keys: Vec<String> = map
+                .keys()
+                .filter(|k| k.starts_with("x-operator-"))
+                .cloned()
+                .collect();
+            if ext_keys.len() > 1 {
+                ext_keys.sort();
+                let mut entries = Vec::with_capacity(ext_keys.len());
+                for key in ext_keys {
+                    if let Some(val) = map.shift_remove(&key) {
+                        entries.push((key, val));
+                    }
+                }
+                for (key, val) in entries {
+                    map.insert(key, val);
+                }
+            }
+        }
+        serde_json::Value::Array(items) => {
+            for item in items {
+                sort_operator_extensions(item);
+            }
+        }
+        _ => {}
+    }
+}
+
 impl ApiDoc {
     /// Generate the OpenAPI specification as a JSON string.
     ///
@@ -614,7 +648,9 @@ impl ApiDoc {
     /// also stamps `info.version` from `CARGO_PKG_VERSION`, so it stays in sync
     /// with the release version and `/api/v1/health`.
     pub fn json() -> Result<String, serde_json::Error> {
-        serde_json::to_string_pretty(&crate::rest::openapi_spec())
+        let mut value = serde_json::to_value(crate::rest::openapi_spec())?;
+        sort_operator_extensions(&mut value);
+        serde_json::to_string_pretty(&value)
     }
 
     /// Generate the OpenAPI specification as a YAML string.
@@ -1007,5 +1043,72 @@ mod tests {
             env!("CARGO_PKG_VERSION"),
             "VERSION file must match Cargo.toml version so the reported API version matches the published release"
         );
+    }
+
+    fn collect_operator_extension_order(value: &serde_json::Value, groups: &mut Vec<Vec<String>>) {
+        match value {
+            serde_json::Value::Object(map) => {
+                let ext_keys: Vec<String> = map
+                    .keys()
+                    .filter(|k| k.starts_with("x-operator-"))
+                    .cloned()
+                    .collect();
+                if !ext_keys.is_empty() {
+                    groups.push(ext_keys);
+                }
+                for child in map.values() {
+                    collect_operator_extension_order(child, groups);
+                }
+            }
+            serde_json::Value::Array(items) => {
+                for item in items {
+                    collect_operator_extension_order(item, groups);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    #[test]
+    fn test_sort_operator_extensions_sorts_alphabetically() {
+        let mut raw: serde_json::Value = serde_json::from_str(
+            r#"{"summary":"x","x-operator-scope":"read","x-operator-capability":"agents:read","x-operator-alpha":"a"}"#,
+        )
+        .unwrap();
+        sort_operator_extensions(&mut raw);
+        let keys: Vec<&str> = raw
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        assert_eq!(
+            keys,
+            vec![
+                "summary",
+                "x-operator-alpha",
+                "x-operator-capability",
+                "x-operator-scope",
+            ]
+        );
+    }
+
+    #[test]
+    fn test_openapi_operator_extensions_sorted_alphabetically() {
+        let spec = parsed_spec();
+        let mut groups = Vec::new();
+        collect_operator_extension_order(&spec, &mut groups);
+        assert!(
+            groups.iter().any(|keys| keys.len() >= 2),
+            "expected operations with multiple x-operator-* extensions"
+        );
+        for keys in &groups {
+            let mut sorted = keys.clone();
+            sorted.sort();
+            assert_eq!(
+                keys, &sorted,
+                "x-operator-* extensions must be sorted alphabetically"
+            );
+        }
     }
 }

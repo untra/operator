@@ -1599,7 +1599,11 @@ llm_task:
 
         assert_eq!(ticket.llm_task.id, Some("test-task-uuid".to_string()));
         assert_eq!(ticket.llm_task.status, Some("open".to_string()));
-        assert!(ticket.llm_task.blocked_by.is_empty());
+        assert!(
+            ticket.llm_task.blocked_by.is_empty(),
+            "{:?}",
+            ticket.llm_task.blocked_by
+        );
     }
 
     #[test]
@@ -1820,7 +1824,7 @@ step: deploy
         let mut reread = reread;
         reread.set_depends_on(&[]).unwrap();
         let cleared = Ticket::from_file(Path::new(&reread.filepath)).unwrap();
-        assert!(cleared.depends_on.is_empty());
+        assert!(cleared.depends_on.is_empty(), "{:?}", cleared.depends_on);
         assert!(!cleared.content.contains("depends_on"));
     }
 

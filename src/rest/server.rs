@@ -641,7 +641,7 @@ mod tests {
 
         assert_eq!(session.port, port);
         assert_eq!(session.profile_id, profile_id);
-        assert!(!session.version.is_empty());
+        assert_ne!(session.version, "");
         assert!(session.pid > 0);
         assert_eq!(
             session.state_dir, state_dir,

@@ -779,7 +779,7 @@ mod tests {
             .all(|ticket| ticket.template_schema().unwrap().steps[0].name == "read"));
         rows.reverse();
         let retry = preview(&ws.config, &existing, &batch(&rows), false);
-        assert!(retry.tickets.is_empty());
+        assert!(retry.tickets.is_empty(), "{:?}", retry.tickets);
         assert_eq!(retry.previously_created.len(), 36);
         rows[0]["text"] = json!("updated opinion");
         assert_eq!(
@@ -814,9 +814,12 @@ mod tests {
         request.confirmation = Some(planned.confirmation);
         create(&ws.config, &request).unwrap();
         let existing = ws.tickets();
-        assert!(preview(&ws.config, &existing, &batch(&["b", "a"]), false)
-            .tickets
-            .is_empty());
+        assert!(
+            preview(&ws.config, &existing, &batch(&["b", "a"]), false)
+                .tickets
+                .is_empty(),
+            "expected empty"
+        );
         let mut enlarged = batch(&["b", "c", "a"]);
         let next = preview(&ws.config, &existing, &enlarged, false);
         assert!(next.valid, "{next:?}");
@@ -895,7 +898,7 @@ mod tests {
         let p = preview(&ws.config, &ws.tickets(), &request(items), false);
         assert!(!p.valid);
         assert!(p.tickets[0].errors[0].contains("unknown template"));
-        assert!(p.tickets[0].id.is_empty());
+        assert_eq!(p.tickets[0].id, "");
         assert!(p.tickets[1].errors[0].contains("unknown dependency 'FEAT-0999'"));
         assert!(p.tickets[2].errors[0].contains("duplicate ref 'b'"));
         assert!(p.tickets[3].errors[0].contains("ref is required"));

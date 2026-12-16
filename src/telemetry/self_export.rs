@@ -73,7 +73,10 @@ impl RedactingExporter {
 }
 
 impl SpanExporter for RedactingExporter {
-    fn export(&self, batch: Vec<SpanData>) -> impl std::future::Future<Output = OTelSdkResult> + Send {
+    fn export(
+        &self,
+        batch: Vec<SpanData>,
+    ) -> impl std::future::Future<Output = OTelSdkResult> + Send {
         self.submit(OtlpPayload::Traces(ExportTraceServiceRequest {
             resource_spans: group_spans_by_resource_and_scope(batch, &self.resource),
         }));
@@ -85,7 +88,10 @@ impl SpanExporter for RedactingExporter {
 }
 
 impl LogExporter for RedactingExporter {
-    fn export(&self, batch: LogBatch<'_>) -> impl std::future::Future<Output = OTelSdkResult> + Send {
+    fn export(
+        &self,
+        batch: LogBatch<'_>,
+    ) -> impl std::future::Future<Output = OTelSdkResult> + Send {
         self.submit(OtlpPayload::Logs(ExportLogsServiceRequest {
             resource_logs: group_logs_by_resource_and_scope(&batch, &self.resource),
         }));

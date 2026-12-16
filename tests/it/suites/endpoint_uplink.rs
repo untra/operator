@@ -227,7 +227,7 @@ async fn expect_close(socket: &mut Socket, code: u16) {
 async fn an_endpoint_pairs_connects_heartbeats_and_is_listed() {
     let server = Server::start().await;
     let token = server.pair().await;
-    assert!(token.scopes.is_empty());
+    assert!(token.scopes.is_empty(), "{:?}", token.scopes);
 
     let mut socket = server.connect(&token.access_token).await.unwrap();
     hello(&mut socket, PROTOCOL_VERSION).await;

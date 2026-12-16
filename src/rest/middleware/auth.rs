@@ -726,7 +726,7 @@ mod tests {
                 .unwrap()
                 .expect("principal");
             assert_eq!(p.kind, PrincipalKind::Endpoint);
-            assert!(p.scopes.is_empty());
+            assert!(p.scopes.is_empty(), "{:?}", p.scopes);
             assert!(p.is_paired_endpoint());
             assert_eq!(p.endpoint_id.as_deref(), Some(id.as_str()));
         }

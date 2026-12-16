@@ -426,7 +426,7 @@ mod tests {
             );
             // Embedded manifests omit checksums (bytes are compiled in/trusted).
             for entry in &manifest.issue_types {
-                assert!(entry.schema_checksum.is_empty());
+                assert_eq!(entry.schema_checksum, "");
             }
         }
     }
@@ -452,8 +452,8 @@ mod tests {
     fn test_get_embedded_issuetype() {
         let task = get_embedded_issuetype("TASK").unwrap();
         assert_eq!(task.key, "TASK");
-        assert!(!task.schema_json.is_empty());
-        assert!(!task.template_md.is_empty());
+        assert_ne!(task.schema_json, "");
+        assert_ne!(task.template_md, "");
 
         let feat = get_embedded_issuetype("FEAT").unwrap();
         assert_eq!(feat.key, "FEAT");

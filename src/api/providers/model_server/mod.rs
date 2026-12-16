@@ -611,7 +611,7 @@ mod tests {
         assert_eq!(claude.env["ANTHROPIC_BASE_URL"], "http://pc:1234");
         assert_eq!(claude.env["ANTHROPIC_AUTH_TOKEN"], "${LM_STUDIO_TOKEN}");
         assert_eq!(claude.env["ANTHROPIC_API_KEY"], "");
-        assert!(claude.flags.is_empty());
+        assert!(claude.flags.is_empty(), "{:?}", claude.flags);
         assert!(!claude.env.contains_key("OPENAI_API_KEY"));
     }
 

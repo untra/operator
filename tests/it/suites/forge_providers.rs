@@ -108,7 +108,7 @@ fn test_gitea_repeated_import_and_cross_board_card_do_not_duplicate_tickets() {
         &sync,
         vec![issue],
     );
-    assert!(again.created.is_empty());
+    assert!(again.created.is_empty(), "{:?}", again.created);
     assert_eq!(again.skipped.len(), 1);
     assert_eq!(
         std::fs::read_dir(root.path().join("queue"))

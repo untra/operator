@@ -494,8 +494,11 @@ Some prose without checkboxes.
 
     #[test]
     fn test_parse_tasks_md_empty_and_prose_only() {
-        assert!(parse_tasks_md("").is_empty());
-        assert!(parse_tasks_md("# Tasks\n\njust prose\n\n## Heading\nmore prose\n").is_empty());
+        assert!(parse_tasks_md("").is_empty(), "expected empty");
+        assert!(
+            parse_tasks_md("# Tasks\n\njust prose\n\n## Heading\nmore prose\n").is_empty(),
+            "expected empty"
+        );
     }
 
     #[test]
@@ -606,7 +609,11 @@ Some prose without checkboxes.
             .list_issues("add-dark-mode", "", &[])
             .await
             .unwrap();
-        assert!(issues[0].blocked_by.is_empty());
+        assert!(
+            issues[0].blocked_by.is_empty(),
+            "{:?}",
+            issues[0].blocked_by
+        );
         assert_eq!(issues[1].blocked_by, vec!["add-dark-mode#1"]);
         assert_eq!(issues[2].blocked_by, vec!["add-dark-mode#1"]);
         assert_eq!(

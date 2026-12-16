@@ -286,13 +286,13 @@ mod tests {
     fn test_discover_projects_empty_dir() {
         let temp = tempdir().unwrap();
         let projects = discover_projects(temp.path());
-        assert!(projects.is_empty());
+        assert!(projects.is_empty(), "{projects:?}");
     }
 
     #[test]
     fn test_discover_projects_nonexistent_path() {
         let projects = discover_projects(Path::new("/nonexistent/path"));
-        assert!(projects.is_empty());
+        assert!(projects.is_empty(), "{projects:?}");
     }
 
     #[test]
@@ -479,7 +479,7 @@ mod tests {
         // Find each project
         let git_only = projects.iter().find(|p| p.name == "git-only").unwrap();
         assert!(git_only.git_info.is_some());
-        assert!(git_only.llm_tools.is_empty());
+        assert!(git_only.llm_tools.is_empty(), "{:?}", git_only.llm_tools);
 
         let marker_only = projects.iter().find(|p| p.name == "marker-only").unwrap();
         assert!(marker_only.git_info.is_none());
@@ -556,7 +556,7 @@ mod tests {
 
         let git_info = projects[0].git_info.as_ref().unwrap();
         // Should have a default branch (fallback to "main")
-        assert!(!git_info.default_branch.is_empty());
+        assert_ne!(git_info.default_branch, "");
     }
 
     #[test]

@@ -481,7 +481,7 @@ create_timeout_secs = 600
         };
         assert_eq!(c.preset, None);
         assert_eq!(c.remote_callback_port, None);
-        assert!(c.forward_env.is_empty());
+        assert!(c.forward_env.is_empty(), "{:?}", c.forward_env);
         assert!(!c.delete_on_complete);
         assert!(!c.delete_on_merge);
     }
@@ -517,7 +517,10 @@ delete_on_merge = true
         };
         coder.forward_env = vec!["ANTHROPIC_API_KEY".to_string()];
         assert_eq!(target.forward_env(), ["ANTHROPIC_API_KEY"]);
-        assert!(TargetDef::local().forward_env().is_empty());
+        assert!(
+            TargetDef::local().forward_env().is_empty(),
+            "expected empty"
+        );
     }
 
     #[test]

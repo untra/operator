@@ -82,7 +82,7 @@ mod tests {
     async fn test_list_resources_empty() {
         let state = test_state();
         let resources = list_resources(&state).await.unwrap();
-        assert!(resources.is_empty());
+        assert!(resources.is_empty(), "{resources:?}");
     }
 
     #[tokio::test]

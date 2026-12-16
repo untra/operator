@@ -755,7 +755,7 @@ mod tests {
             VerticalSupport::LlmTool(s) => {
                 assert!(s.sessions);
                 assert!(s.yolo);
-                assert!(!s.native_protocols.is_empty());
+                assert_ne!(s.native_protocols, []);
                 assert_eq!(s.health, ToolHealth::PathVersion);
             }
             other => panic!("expected LlmTool, got {other:?}"),

@@ -467,7 +467,7 @@ mod tests {
             .skill_directories
             .as_ref()
             .expect("codex should have skill_directories");
-        assert!(dirs.global.is_empty());
+        assert!(dirs.global.is_empty(), "{:?}", dirs.global);
         assert_eq!(dirs.project, vec![".codex/", "AGENTS.md"]);
     }
 
@@ -479,7 +479,7 @@ mod tests {
             .skill_directories
             .as_ref()
             .expect("gemini should have skill_directories");
-        assert!(dirs.global.is_empty());
+        assert!(dirs.global.is_empty(), "{:?}", dirs.global);
         assert_eq!(dirs.project, vec![".gemini/"]);
     }
 }

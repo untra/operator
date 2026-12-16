@@ -410,7 +410,7 @@ mod tests {
         assert_eq!(tool.path, "toolx");
         assert_eq!(tool.version, "1.0.0");
         assert_eq!(tool.model_aliases, vec!["a", "b"]);
-        assert!(!tool.command_template.is_empty());
+        assert_ne!(tool.command_template, "");
         assert_eq!(tool.min_version.as_deref(), Some("0.5.0"));
         assert!(tool.version_ok);
     }
@@ -424,7 +424,7 @@ mod tests {
         };
         let refreshed = refresh_with_configs(&existing, &[]);
         assert!(refreshed.detected.is_empty());
-        assert!(refreshed.providers.is_empty());
+        assert!(refreshed.providers.is_empty(), "{:?}", refreshed.providers);
     }
 
     #[test]

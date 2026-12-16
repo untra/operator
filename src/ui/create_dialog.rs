@@ -973,7 +973,7 @@ mod tests {
         assert_eq!(dialog.step, CreateDialogStep::Template);
         assert!(dialog.selected_template.is_none());
         assert!(dialog.selected_project.is_none());
-        assert!(!dialog.templates.is_empty());
+        assert!(!dialog.templates.is_empty(), "expected non-empty");
         assert!(dialog.template_state.selected().is_some());
     }
 

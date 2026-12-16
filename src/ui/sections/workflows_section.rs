@@ -99,7 +99,7 @@ mod tests {
     fn workflows_section_is_info_only() {
         let snap = StatusSnapshot::from_config(&crate::config::Config::default(), vec![]);
         assert_eq!(WorkflowsSection.health(&snap), SectionHealth::Gray);
-        assert!(WorkflowsSection.prerequisites().is_empty());
+        assert_eq!(WorkflowsSection.prerequisites(), []);
     }
 
     #[test]

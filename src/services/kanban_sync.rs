@@ -1101,7 +1101,7 @@ status: queued
             .sync_collection("openspec", "add-dark-mode")
             .await
             .unwrap();
-        assert!(rerun.created.is_empty());
+        assert!(rerun.created.is_empty(), "{:?}", rerun.created);
         assert_eq!(rerun.skipped.len(), 2);
         assert_eq!(fs::read_dir(&queue).unwrap().count(), 2);
     }
@@ -1189,7 +1189,7 @@ status: queued
         );
         assert_eq!(story.external_parent.as_deref(), Some("jira:PROJ-1"));
         let sub = synced_ticket(temp.path(), "PROJ-60");
-        assert!(sub.depends_on.is_empty());
+        assert!(sub.depends_on.is_empty(), "{:?}", sub.depends_on);
         assert_eq!(sub.external_parent.as_deref(), Some("jira:PROJ-42"));
     }
 
@@ -1266,7 +1266,7 @@ status: queued
 
         let rerun = service.apply_issues("jira", "PROJ", &config, vec![sample_issue()]);
         assert_eq!(rerun.updated, vec!["PROJ-42"]);
-        assert!(rerun.created.is_empty());
+        assert!(rerun.created.is_empty(), "{:?}", rerun.created);
         assert_eq!(ticket_count(temp.path()), 1);
         let refreshed = synced_ticket(temp.path(), "PROJ-42");
         assert_eq!(refreshed.depends_on, vec!["FEAT-0007"]);
@@ -1357,7 +1357,7 @@ status: queued
             .stamp_scope("jira", "PROJ-1", &config, epic())
             .unwrap();
         assert_eq!(rerun.campaign.as_deref(), Some("CAMP-0001"));
-        assert!(rerun.created.is_empty());
+        assert!(rerun.created.is_empty(), "{:?}", rerun.created);
         assert_eq!(CampaignStore::new(&service.config).list().len(), 1);
         assert_eq!(
             synced_ticket(temp.path(), "PROJ-16").campaign.as_deref(),

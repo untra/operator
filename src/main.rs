@@ -1620,18 +1620,18 @@ mod tests {
     #[test]
     fn test_glyph_for_key_returns_values() {
         // Test that glyph_for_key returns non-empty strings for known types
-        assert!(!glyph_for_key("FEAT").is_empty());
-        assert!(!glyph_for_key("FIX").is_empty());
-        assert!(!glyph_for_key("SPIKE").is_empty());
-        assert!(!glyph_for_key("INV").is_empty());
-        assert!(!glyph_for_key("TASK").is_empty());
+        assert_ne!(glyph_for_key("FEAT"), "");
+        assert_ne!(glyph_for_key("FIX"), "");
+        assert_ne!(glyph_for_key("SPIKE"), "");
+        assert_ne!(glyph_for_key("INV"), "");
+        assert_ne!(glyph_for_key("TASK"), "");
     }
 
     #[test]
     fn test_glyph_for_key_unknown_returns_default() {
         // Unknown types should return a default glyph
         let unknown_glyph = glyph_for_key("UNKNOWN");
-        assert!(!unknown_glyph.is_empty());
+        assert_ne!(unknown_glyph, "");
     }
 
     #[test]

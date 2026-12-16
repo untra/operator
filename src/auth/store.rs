@@ -1886,7 +1886,7 @@ mod tests {
     fn test_endpoint_family_creates_a_live_endpoint_and_a_device() {
         let s = store();
         let (id, refresh) = s.create_endpoint_family(ENDPOINT_CLIENT).unwrap();
-        assert!(!refresh.is_empty());
+        assert_ne!(refresh, "");
 
         let ep = s.endpoint_authority(&id).unwrap().expect("live endpoint");
         assert_eq!(ep.id, id);
@@ -1901,7 +1901,7 @@ mod tests {
             .find(|d| d.id == id)
             .expect("the endpoint's family is a device");
         assert_eq!(device.client_id, ENDPOINT_CLIENT);
-        assert!(device.scopes.is_empty());
+        assert!(device.scopes.is_empty(), "{:?}", device.scopes);
     }
 
     #[test]

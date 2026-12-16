@@ -63,13 +63,13 @@ fn test_delegator_serde_roundtrip() {
 
 #[test]
 fn test_config_hosts_default_empty() {
-    assert!(Config::default().hosts.is_empty());
+    assert!(Config::default().hosts.is_empty(), "expected empty");
 
     // Legacy config serialized before the hosts field existed still deserializes.
     let mut v = serde_json::to_value(Config::default()).unwrap();
     v.as_object_mut().unwrap().remove("hosts");
     let config: Config = serde_json::from_value(v).unwrap();
-    assert!(config.hosts.is_empty());
+    assert!(config.hosts.is_empty(), "{:?}", config.hosts);
 }
 
 #[test]
@@ -228,8 +228,16 @@ fn test_config_without_model_servers_field_still_parses() {
 #[test]
 fn test_skill_directories_override_default() {
     let override_config = SkillDirectoriesOverride::default();
-    assert!(override_config.global.is_empty());
-    assert!(override_config.project.is_empty());
+    assert!(
+        override_config.global.is_empty(),
+        "{:?}",
+        override_config.global
+    );
+    assert!(
+        override_config.project.is_empty(),
+        "{:?}",
+        override_config.project
+    );
 }
 
 #[test]
@@ -737,7 +745,10 @@ fn test_pull_statuses_returns_todo_and_doing_some_values() {
     };
     assert_eq!(partial.pull_statuses(), vec!["Backlog"]);
 
-    assert!(ProjectSyncConfig::default().pull_statuses().is_empty());
+    assert!(
+        ProjectSyncConfig::default().pull_statuses().is_empty(),
+        "expected empty"
+    );
 }
 
 #[test]

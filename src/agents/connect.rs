@@ -903,7 +903,7 @@ mod tests {
         a.status = "orphaned".to_string();
         let probes = vscode_probes();
         let plan = connect_plan(&ctx(&a, None, &probes));
-        assert!(plan.options.is_empty());
+        assert!(plan.options.is_empty(), "{:?}", plan.options);
         assert!(plan.preferred.is_none());
     }
 

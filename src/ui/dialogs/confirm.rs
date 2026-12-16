@@ -697,7 +697,11 @@ mod tests {
         assert!(dialog.ticket.is_none());
         assert_eq!(dialog.selection, ConfirmSelection::Yes);
         assert_eq!(dialog.focus, ConfirmDialogFocus::Buttons);
-        assert!(dialog.provider_options.is_empty());
+        assert!(
+            dialog.provider_options.is_empty(),
+            "{:?}",
+            dialog.provider_options
+        );
         assert_eq!(dialog.selected_target_name(), "local");
         assert!(!dialog.yolo_selected);
     }

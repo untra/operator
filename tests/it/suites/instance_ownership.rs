@@ -357,7 +357,7 @@ fn test_api_owner_blocks_cli_mcp_acp_and_other_ports_until_process_exit() {
             std::fs::read(config.state_path().join("state.json")).unwrap(),
             state_before
         );
-        assert!(output.stdout.is_empty());
+        assert!(output.stdout.is_empty(), "{:?}", output.stdout);
     }
     let other_registry = temp.path().join("other-registry.sqlite");
     let conflict = operator_command(&path, &other_registry)

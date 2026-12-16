@@ -318,7 +318,7 @@ mod tests {
         let claims = endpoint_claims("ep-1", Utc::now(), "jti".into());
         assert_eq!(claims.endpoint_id.as_deref(), Some("ep-1"));
         assert_eq!(claims.scope, "");
-        assert!(claims.scopes().is_empty());
+        assert!(claims.scopes().is_empty(), "expected empty");
         assert_eq!(claims.aud, AUDIENCE_API);
     }
 
@@ -563,7 +563,7 @@ mod tests {
         );
         let token = key.sign(&claims).unwrap();
         let verified = key.verify(&token, AUDIENCE_TELEMETRY).unwrap();
-        assert!(verified.scopes().is_empty());
+        assert!(verified.scopes().is_empty(), "expected empty");
         assert_eq!(verified.session_id.as_deref(), Some("sess"));
         assert!(key.verify(&token, AUDIENCE_API).is_err());
         assert!(key.verify(&token, AUDIENCE_CALLBACK).is_err());

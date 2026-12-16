@@ -1218,7 +1218,7 @@ mod tests {
             .unwrap()
             .strip_prefix(&format!("{SESSION_COOKIE}="))
             .unwrap_or_else(|| panic!("unexpected cookie: {cookie}"));
-        assert!(!token.is_empty());
+        assert_ne!(token, "");
         assert_eq!(
             cookie,
             format!("{SESSION_COOKIE}={token}; HttpOnly; Secure; SameSite=Strict; Path=/")
@@ -1847,7 +1847,7 @@ mod tests {
         .await
         .unwrap()
         .0;
-        assert!(approved.scopes.is_empty());
+        assert!(approved.scopes.is_empty(), "{:?}", approved.scopes);
 
         let (status, _, value) = body_json(
             exchange(
@@ -1862,7 +1862,7 @@ mod tests {
         .await;
         assert_eq!(status, StatusCode::OK, "{value}");
         let first: TokenResponse = parse(value);
-        assert!(first.scopes.is_empty());
+        assert!(first.scopes.is_empty(), "{:?}", first.scopes);
         let claims = state
             .auth
             .signing_key
@@ -2002,15 +2002,18 @@ mod tests {
         store
             .update_operator_user("host", &owner.user.id, &update, false)
             .unwrap();
-        assert!(resolve_principal(&state, &headers)
-            .await
-            .unwrap()
-            .unwrap()
-            .authority
-            .unwrap()
-            .grants
-            .projects
-            .is_empty());
+        assert!(
+            resolve_principal(&state, &headers)
+                .await
+                .unwrap()
+                .unwrap()
+                .authority
+                .unwrap()
+                .grants
+                .projects
+                .is_empty(),
+            "expected empty"
+        );
         update.enabled = false;
         store
             .update_operator_user("host", &owner.user.id, &update, false)
@@ -2487,7 +2490,7 @@ mod tests {
         assert_eq!(status, StatusCode::OK, "{value}");
         let token_body: TokenResponse = parse(value);
         assert!(token_body.refresh_token.is_none());
-        assert!(token_body.scopes.is_empty());
+        assert!(token_body.scopes.is_empty(), "{:?}", token_body.scopes);
         let claims = state
             .auth
             .signing_key

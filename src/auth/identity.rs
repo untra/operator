@@ -1081,7 +1081,11 @@ pub(crate) mod tests {
             )
             .unwrap();
         let (authority, _) = store.exchange_user_key(&issued.secret).unwrap().unwrap();
-        assert!(authority.grants.projects.is_empty());
+        assert!(
+            authority.grants.projects.is_empty(),
+            "{:?}",
+            authority.grants.projects
+        );
         store
             .disable_oidc_connection("admin", &owner.user.connection_id)
             .unwrap();

@@ -17,7 +17,7 @@ static GLYPH_MAP: std::sync::LazyLock<HashMap<String, String>> = std::sync::Lazy
     let mut map = HashMap::new();
     for tt in TemplateType::all() {
         if let Ok(schema) = TemplateSchema::from_json(tt.schema()) {
-            map.insert(schema.key.clone(), schema.glyph.clone());
+            map.insert(schema.key, schema.glyph);
         }
     }
     map
@@ -29,7 +29,7 @@ static COLOR_MAP: std::sync::LazyLock<HashMap<String, String>> = std::sync::Lazy
     for tt in TemplateType::all() {
         if let Ok(schema) = TemplateSchema::from_json(tt.schema()) {
             if let Some(color) = schema.color {
-                map.insert(schema.key.clone(), color);
+                map.insert(schema.key, color);
             }
         }
     }

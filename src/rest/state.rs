@@ -467,15 +467,15 @@ pub struct RequestState<T>(pub T);
 impl axum::extract::FromRequestParts<ApiState> for RequestState<ApiState> {
     type Rejection = std::convert::Infallible;
 
-    async fn from_request_parts(
+    fn from_request_parts(
         parts: &mut axum::http::request::Parts,
         state: &ApiState,
-    ) -> Result<Self, Self::Rejection> {
+    ) -> impl std::future::Future<Output = Result<Self, Self::Rejection>> + Send {
         let mut state = state.clone();
         if let Some(principal) = parts.extensions.get::<crate::auth::scope::Principal>() {
             state.authorization = principal.authority.clone().map(Arc::new);
         }
-        Ok(Self(state))
+        std::future::ready(Ok(Self(state)))
     }
 }
 

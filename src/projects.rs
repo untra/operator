@@ -104,7 +104,7 @@ pub fn discover_projects_with_git(projects_path: &Path) -> Vec<DiscoveredProject
                 if git_info.is_some() || !llm_tools.is_empty() {
                     projects.push(DiscoveredProject {
                         name,
-                        path: path.clone(),
+                        path,
                         llm_tools,
                         git_info,
                     });

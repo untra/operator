@@ -1142,7 +1142,7 @@ impl KanbanProvider for GithubProjectsProvider {
                 issue.key.clone(),
                 ItemLookup {
                     project_id: project_key.to_string(),
-                    item_id: item_id.clone(),
+                    item_id,
                 },
             ));
             out.push(issue);

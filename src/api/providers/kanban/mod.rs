@@ -676,9 +676,7 @@ pub fn detect_kanban_env_vars() -> Vec<DetectedKanbanProvider> {
                 }
 
                 // Check if we already have an entry for this domain
-                let domain_str = domain
-                    .clone()
-                    .unwrap_or_else(|| instance_name.to_lowercase());
+                let domain_str = domain.unwrap_or_else(|| instance_name.to_lowercase());
                 if !providers
                     .iter()
                     .any(|p| p.provider_type == KanbanProviderType::Jira && p.domain == domain_str)

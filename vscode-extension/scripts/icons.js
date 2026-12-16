@@ -1,6 +1,12 @@
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const os = require("node:os");
+const globMod = require("glob");
+if (process.platform === "win32") {
+  const originalGlob = globMod.glob;
+  globMod.glob = (pattern, opts = {}) =>
+    originalGlob(pattern, { windowsPathsNoEscape: true, ...opts });
+}
 const { generateFonts } = require("fantasticon");
 const options = require("../.fantasticonrc.js");
 

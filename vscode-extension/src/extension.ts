@@ -53,6 +53,7 @@ import { runConnectionPicker } from "./connection-picker";
 import {
   handleConnect,
   openAgentTerminal,
+  pendingConnectOrigin,
   resumePendingConnect,
   type ConnectDeps,
 } from "./agent-connect";
@@ -1258,6 +1259,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
   async function reconcileConnection(allowStartup: boolean): Promise<void> {
     const inputs = readConnectionInputs(context);
+    if (!inputs.choice) {
+      const pendingOrigin = pendingConnectOrigin(context.globalState);
+      if (pendingOrigin && normalizeRemoteOrigin(pendingOrigin).ok) {
+        inputs.choice = { kind: "hosted", origin: pendingOrigin };
+        await context.workspaceState.update(WORKSPACE_CONNECTION, inputs.choice);
+      }
+    }
     const next = resolveConnection(inputs);
     const previous = currentConnection().selection;
     const changed = !initialized || JSON.stringify(previous) !== JSON.stringify(next);

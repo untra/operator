@@ -143,6 +143,24 @@ export async function handleConnect(req: ConnectRequest, deps: ConnectDeps): Pro
   }
 }
 
+export function pendingConnectOrigin(
+  state: vscode.Memento,
+  folders: readonly WorkspaceRef[] = currentWorkspaces(),
+  now = Date.now(),
+): string | undefined {
+  for (const key of state.keys().filter((k) => k.startsWith(REFERENCE_PREFIX))) {
+    const pending = state.get<PendingConnect>(key);
+    if (
+      pending &&
+      isFresh(pending, now) &&
+      matchesWorkspace(destination(pending.attach), folders)
+    ) {
+      return pending.origin;
+    }
+  }
+  return undefined;
+}
+
 export async function resumePendingConnect(deps: ConnectDeps): Promise<void> {
   if (deps.state.get(PENDING_CONNECT_KEY)) {
     await deps.state.update(PENDING_CONNECT_KEY, undefined);

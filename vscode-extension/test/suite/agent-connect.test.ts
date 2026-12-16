@@ -4,10 +4,13 @@
  */
 
 import * as assert from "node:assert";
+import type * as vscode from "vscode";
 import {
   isFresh,
   matchesWorkspace,
   openAgentTerminal,
+  PENDING_CONNECT_KEY,
+  pendingConnectOrigin,
   type PendingConnect,
   type TerminalOps,
 } from "../../src/agent-connect";
@@ -70,5 +73,43 @@ suite("agent-connect", () => {
       () => undefined,
     );
     assert.deepStrictEqual(o.calls, ["focus:op-FEAT-12"]);
+  });
+
+  test("pendingConnectOrigin matches a fresh handoff for the opened remote workspace", () => {
+    const pending: PendingConnect = {
+      agent: "a",
+      attach: {
+        reference: "ref-1",
+        destination: { authority: "ssh-remote+devbox", path: "/home/agent/work" },
+      },
+      origin: "https://operator.example",
+      at: 1000,
+    };
+    const entries = new Map<string, unknown>([[`${PENDING_CONNECT_KEY}.ref-1`, pending]]);
+    const state: vscode.Memento = {
+      keys: () => [...entries.keys()],
+      get: (key: string) => entries.get(key) as never,
+      update: () => Promise.resolve(),
+    };
+    assert.strictEqual(
+      pendingConnectOrigin(
+        state,
+        [{ authority: "ssh-remote+devbox", path: "/home/agent/work" }],
+        2000,
+      ),
+      "https://operator.example",
+    );
+    assert.strictEqual(
+      pendingConnectOrigin(state, [{ path: "/tmp/local-workspace" }], 2000),
+      undefined,
+    );
+    assert.strictEqual(
+      pendingConnectOrigin(
+        state,
+        [{ authority: "ssh-remote+devbox", path: "/home/agent/work" }],
+        10 * 60 * 1000,
+      ),
+      undefined,
+    );
   });
 });

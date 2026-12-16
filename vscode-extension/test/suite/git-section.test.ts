@@ -184,10 +184,14 @@ suite("Git provider experiences", () => {
     const previous = process.env[variable];
     const previousPath = process.env.PATH;
     try {
-      await fs.copyFile(
-        execFileSync("node", ["-p", "process.execPath"], { encoding: "utf8" }).trim(),
-        path.join(dir, process.platform === "win32" ? "tea.exe" : "tea"),
-      );
+      if (process.platform === "win32") {
+        await fs.copyFile(
+          execFileSync("node", ["-p", "process.execPath"], { encoding: "utf8" }).trim(),
+          path.join(dir, "tea.exe"),
+        );
+      } else {
+        await fs.writeFile(path.join(dir, "tea"), "#!/bin/sh\necho 1.0\n", { mode: 0o755 });
+      }
       process.env.PATH = [dir, previousPath].join(path.delimiter);
       await fs.writeFile(file, original);
       sinon.stub(paths, "getResolvedConfigPath").returns(file);

@@ -25,16 +25,44 @@ async function main() {
       process.exitCode = typeof code === "number" ? code : 1;
       return;
     }
-    await runTests({
-      vscodeExecutablePath: process.env.OPERATOR_E2E_VSCODE_PATH,
-      extensionDevelopmentPath: path.resolve(__dirname, "../../"),
-      extensionTestsPath: path.join(__dirname, "suite/index"),
-      launchArgs: [
-        `--user-data-dir=${path.join(temp, "p")}`,
-        `--extensions-dir=${path.join(temp, "e")}`,
-      ],
-      extensionTestsEnv: env,
+    const workspaceRoot = path.resolve(__dirname, "../../");
+    const v8CoverageDir = path.join(temp, "v8-coverage");
+    await fs.mkdir(v8CoverageDir, { recursive: true });
+    let testError: Error | undefined;
+    try {
+      await runTests({
+        vscodeExecutablePath: process.env.OPERATOR_E2E_VSCODE_PATH,
+        extensionDevelopmentPath: workspaceRoot,
+        extensionTestsPath: path.join(__dirname, "suite/index"),
+        launchArgs: [
+          `--user-data-dir=${path.join(temp, "p")}`,
+          `--extensions-dir=${path.join(temp, "e")}`,
+        ],
+        extensionTestsEnv: { ...env, NODE_V8_COVERAGE: v8CoverageDir },
+      });
+    } catch (error) {
+      testError = error instanceof Error ? error : new Error(String(error));
+    }
+    const { Report } = require("c8") as {
+      Report: new (options: Record<string, unknown>) => { run(): Promise<void> };
+    };
+    const report = new Report({
+      tempDirectory: v8CoverageDir,
+      reportsDirectory: path.join(workspaceRoot, "coverage"),
+      reporter: ["text", "lcov", "html"],
+      include: ["src/**/*.ts"],
+      exclude: ["src/generated/**", "test/**"],
+      excludeAfterRemap: true,
+      excludeNodeModules: true,
+      all: true,
+      src: [workspaceRoot],
+      resolve: workspaceRoot,
     });
+    console.log("\n--- Coverage Report ---");
+    await report.run();
+    if (testError) {
+      throw testError;
+    }
   } finally {
     await disposeKeychain?.();
     await fs.rm(temp, { recursive: true, force: true });

@@ -92,6 +92,7 @@ impl InProgressPanel {
                     Some("gemini") => ("G", Color::Rgb(111, 66, 193)),
                     Some("codex") => ("O", Color::Green),
                     Some("grok") => ("X", Color::Gray),
+                    Some("agy") => ("G", Color::Cyan),
                     _ => (" ", Color::Reset),
                 };
 

@@ -216,7 +216,7 @@ pub struct ConnectContext<'a> {
 pub fn resume_command(tool: &str, session_id: &str) -> Option<String> {
     let id = shell_escape(session_id);
     match tool {
-        "claude" | "gemini" => Some(format!("{tool} --resume {id}")),
+        "claude" | "gemini" | "agy" => Some(format!("{tool} --resume {id}")),
         "codex" => Some(format!("codex resume {id}")),
         _ => None,
     }
@@ -805,6 +805,10 @@ mod tests {
         assert_eq!(
             resume_command("codex", "abc").as_deref(),
             Some("codex resume abc")
+        );
+        assert_eq!(
+            resume_command("agy", "abc").as_deref(),
+            Some("agy --resume abc")
         );
         assert_eq!(resume_command("grok", "abc"), None);
     }

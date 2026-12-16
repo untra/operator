@@ -81,7 +81,7 @@ export function findEnvVar(keys: readonly string[]): string | undefined {
 }
 
 /** LLM tools to detect. Must match `shipped_llm_tools()` binaries in src/config/llm_tools.rs. */
-export const LLM_TOOLS = ["claude", "codex", "gemini", "grok"] as const;
+export const LLM_TOOLS = ["claude", "codex", "gemini", "grok", "agy"] as const;
 
 /** Minimal detected tool info (mirrors Rust DetectedTool subset) */
 export interface DetectedToolResult {
@@ -98,6 +98,7 @@ const TOOL_META: Record<string, { versionCmd: string; minVersion: string }> = {
   codex: { versionCmd: "codex --version", minVersion: "0.1.0" },
   gemini: { versionCmd: "gemini --version", minVersion: "0.1.0" },
   grok: { versionCmd: "grok --version", minVersion: "0.1.0" },
+  agy: { versionCmd: "agy --version", minVersion: "1.0.0" },
 };
 
 function parseVersion(value: string): number[] {

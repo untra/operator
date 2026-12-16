@@ -166,6 +166,7 @@ const BUILTIN_TOOL_CONFIGS: &[(&str, &str)] = &[
     ("gemini", include_str!("tools/gemini.json")),
     ("codex", include_str!("tools/codex.json")),
     ("grok", include_str!("tools/grok.json")),
+    ("agy", include_str!("tools/agy.json")),
 ];
 
 /// The user tool-config directory: `<platform config dir>/operator/tools`
@@ -296,17 +297,25 @@ mod tests {
         assert!(names.contains(&"gemini"));
         assert!(names.contains(&"codex"));
         assert!(names.contains(&"grok"));
+        assert!(names.contains(&"agy"));
     }
 
     #[test]
     fn test_user_dir_adds_new_tool() {
         let dir = tempfile::TempDir::new().unwrap();
-        std::fs::write(dir.path().join("agy.json"), tool_json("agy", "Agy")).unwrap();
+        std::fs::write(
+            dir.path().join("custom-cli.json"),
+            tool_json("custom-cli", "Custom CLI"),
+        )
+        .unwrap();
 
         let configs = load_all_tool_configs_with(Some(dir.path()));
         assert_eq!(configs.len(), BUILTIN_TOOL_CONFIGS.len() + 1);
-        let agy = configs.iter().find(|c| c.tool_name == "agy").unwrap();
-        assert_eq!(agy.display_name(), "Agy");
+        let custom = configs
+            .iter()
+            .find(|c| c.tool_name == "custom-cli")
+            .unwrap();
+        assert_eq!(custom.display_name(), "Custom CLI");
     }
 
     #[test]
@@ -330,11 +339,15 @@ mod tests {
     fn test_malformed_user_config_skipped() {
         let dir = tempfile::TempDir::new().unwrap();
         std::fs::write(dir.path().join("broken.json"), "{ not json").unwrap();
-        std::fs::write(dir.path().join("agy.json"), tool_json("agy", "Agy")).unwrap();
+        std::fs::write(
+            dir.path().join("custom-cli.json"),
+            tool_json("custom-cli", "Custom CLI"),
+        )
+        .unwrap();
 
         let configs = load_all_tool_configs_with(Some(dir.path()));
         assert_eq!(configs.len(), BUILTIN_TOOL_CONFIGS.len() + 1);
-        assert!(configs.iter().any(|c| c.tool_name == "agy"));
+        assert!(configs.iter().any(|c| c.tool_name == "custom-cli"));
     }
 
     #[test]
@@ -412,6 +425,19 @@ mod tests {
         assert!(cmd.contains("-m gpt-4o"));
         assert!(!cmd.contains("xyz-789"));
         assert!(cmd.contains("/tmp/prompt.txt"));
+    }
+
+    #[test]
+    fn test_build_command_agy() {
+        let configs = load_all_tool_configs_with(None);
+        let agy = configs.iter().find(|c| c.tool_name == "agy").unwrap();
+
+        assert_eq!(agy.display_name(), "Antigravity CLI");
+        let cmd = agy.build_command("gemini-4-neon-medium", "sess-1", "/tmp/prompt.txt");
+        assert!(cmd.starts_with("agy "));
+        assert!(cmd.contains("--model gemini-4-neon-medium "));
+        assert!(cmd.contains("-i \"$(cat /tmp/prompt.txt)\""));
+        assert!(!cmd.contains("sess-1"));
     }
 
     #[test]

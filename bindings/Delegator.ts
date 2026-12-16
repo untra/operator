@@ -41,7 +41,7 @@ launch_config: DelegatorLaunchConfig | null,
 /**
  * Name of a declared `ModelServer` (from `Config.model_servers`).
  * `None` means use the `llm_tool`'s implicit vendor default
- * (claude : anthropic-api, codex : openai-api, gemini : google-api).
+ * (claude : anthropic-api, codex : openai-api, gemini/agy : google-api, grok : xai-api).
  */
 model_server: string | null, 
 /**

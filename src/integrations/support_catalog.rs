@@ -193,8 +193,8 @@ pub struct ModelProviderSupport {
     pub probe: bool,
     pub connectable_from_defaults: bool,
     pub key_injectable: KeyInjectable,
-    /// Binary name this kind is the implicit default for, if any.
-    pub implicit_for: Option<&'static str>,
+    /// Binary names this kind is the implicit default for.
+    pub implicit_for: &'static [&'static str],
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -418,6 +418,18 @@ const GROK: LlmToolSupport = LlmToolSupport {
     permissions: PermissionsSupport::Deferred,
 };
 
+const AGY: LlmToolSupport = LlmToolSupport {
+    health: ToolHealth::PathVersion,
+    auth: ToolAuth::OauthAndKey,
+    native_protocols: &[InferenceProtocol::Google],
+    sessions: true,
+    headless: true,
+    yolo: true,
+    remote_inventory: RemoteInventory::Opr8rTools,
+    relay: RelaySupport::None,
+    permissions: PermissionsSupport::Deferred,
+};
+
 const UNKNOWN_LLM: LlmToolSupport = LlmToolSupport {
     health: ToolHealth::Unverifiable,
     auth: ToolAuth::ApiKey,
@@ -436,7 +448,7 @@ const ANTHROPIC: ModelProviderSupport = ModelProviderSupport {
     probe: true,
     connectable_from_defaults: true,
     key_injectable: KeyInjectable::Yes,
-    implicit_for: Some("claude"),
+    implicit_for: &["claude"],
 };
 
 const OPENAI: ModelProviderSupport = ModelProviderSupport {
@@ -445,7 +457,7 @@ const OPENAI: ModelProviderSupport = ModelProviderSupport {
     probe: true,
     connectable_from_defaults: true,
     key_injectable: KeyInjectable::Yes,
-    implicit_for: Some("codex"),
+    implicit_for: &["codex"],
 };
 
 const GOOGLE: ModelProviderSupport = ModelProviderSupport {
@@ -454,7 +466,7 @@ const GOOGLE: ModelProviderSupport = ModelProviderSupport {
     probe: true,
     connectable_from_defaults: true,
     key_injectable: KeyInjectable::Yes,
-    implicit_for: Some("gemini"),
+    implicit_for: &["gemini", "agy"],
 };
 
 const XAI: ModelProviderSupport = ModelProviderSupport {
@@ -463,7 +475,7 @@ const XAI: ModelProviderSupport = ModelProviderSupport {
     probe: true,
     connectable_from_defaults: true,
     key_injectable: KeyInjectable::Yes,
-    implicit_for: Some("grok"),
+    implicit_for: &["grok"],
 };
 
 const OLLAMA: ModelProviderSupport = ModelProviderSupport {
@@ -472,7 +484,7 @@ const OLLAMA: ModelProviderSupport = ModelProviderSupport {
     probe: true,
     connectable_from_defaults: true,
     key_injectable: KeyInjectable::Optional,
-    implicit_for: None,
+    implicit_for: &[],
 };
 
 const OPENROUTER: ModelProviderSupport = ModelProviderSupport {
@@ -481,7 +493,7 @@ const OPENROUTER: ModelProviderSupport = ModelProviderSupport {
     probe: true,
     connectable_from_defaults: true,
     key_injectable: KeyInjectable::Yes,
-    implicit_for: None,
+    implicit_for: &[],
 };
 
 const OPENAI_COMPAT: ModelProviderSupport = ModelProviderSupport {
@@ -490,7 +502,7 @@ const OPENAI_COMPAT: ModelProviderSupport = ModelProviderSupport {
     probe: true,
     connectable_from_defaults: false,
     key_injectable: KeyInjectable::Yes,
-    implicit_for: None,
+    implicit_for: &[],
 };
 
 const LMSTUDIO: ModelProviderSupport = ModelProviderSupport {
@@ -499,7 +511,7 @@ const LMSTUDIO: ModelProviderSupport = ModelProviderSupport {
     probe: true,
     connectable_from_defaults: false,
     key_injectable: KeyInjectable::Optional,
-    implicit_for: None,
+    implicit_for: &[],
 };
 
 const UNKNOWN_MODEL: ModelProviderSupport = ModelProviderSupport {
@@ -508,7 +520,7 @@ const UNKNOWN_MODEL: ModelProviderSupport = ModelProviderSupport {
     probe: false,
     connectable_from_defaults: false,
     key_injectable: KeyInjectable::No,
-    implicit_for: None,
+    implicit_for: &[],
 };
 
 fn llm_support_for_id(id: &str) -> Option<LlmToolSupport> {
@@ -517,6 +529,7 @@ fn llm_support_for_id(id: &str) -> Option<LlmToolSupport> {
         "codex" => Some(CODEX),
         "gemini" | "gemini-cli" => Some(GEMINI),
         "grok" => Some(GROK),
+        "agy" => Some(AGY),
         _ => None,
     }
 }
@@ -568,6 +581,7 @@ pub fn llm_tool_supports() -> &'static [(&'static str, LlmToolSupport)] {
         ("codex", CODEX),
         ("gemini-cli", GEMINI),
         ("grok", GROK),
+        ("agy", AGY),
     ]
 }
 
@@ -667,6 +681,10 @@ mod tests {
             compatibility("grok", "xai-api"),
             Some(Compatibility::Native)
         );
+        assert_eq!(
+            compatibility("agy", "google-api"),
+            Some(Compatibility::Native)
+        );
     }
 
     #[test]
@@ -690,6 +708,10 @@ mod tests {
             ("grok", "ollama", "native"),
             ("grok", "anthropic-api", "incompatible"),
             ("grok", "google-api", "incompatible"),
+            ("agy", "google-api", "native"),
+            ("agy", "openai-api", "incompatible"),
+            ("agy", "xai-api", "incompatible"),
+            ("agy", "ollama", "bridge"),
         ];
         for (tool, kind, want) in cases {
             let got = compatibility(tool, kind).map(Compatibility::slug);
@@ -699,7 +721,7 @@ mod tests {
 
     #[test]
     fn test_unknown_tool_has_no_matrix_row() {
-        assert!(compatibility("agy", "ollama").is_none());
+        assert!(compatibility("unknown-cli", "ollama").is_none());
     }
 
     #[test]
@@ -720,7 +742,7 @@ mod tests {
         match support_for(Vertical::Model, "anthropic-api") {
             VerticalSupport::Model(s) => {
                 assert!(s.probe);
-                assert_eq!(s.implicit_for, Some("claude"));
+                assert_eq!(s.implicit_for, &["claude"]);
                 assert_eq!(s.protocol, InferenceProtocol::Anthropic);
             }
             other => panic!("expected Model, got {other:?}"),

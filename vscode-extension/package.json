@@ -727,7 +727,7 @@
         "description": "Anthropic (Claude API) model-server icon",
         "default": {
           "fontPath": "images/icons/dist/operator-icons.woff",
-          "fontCharacter": "\\F11C"
+          "fontCharacter": "\\F11D"
         }
       },
       "operator-ollama": {
@@ -868,6 +868,13 @@
         "default": {
           "fontPath": "images/icons/dist/operator-icons.woff",
           "fontCharacter": "\\F11A"
+        }
+      },
+      "operator-antigravity": {
+        "description": "antigravity icon",
+        "default": {
+          "fontPath": "images/icons/dist/operator-icons.woff",
+          "fontCharacter": "\\F11C"
         }
       }
     },

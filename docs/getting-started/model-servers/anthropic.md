@@ -45,7 +45,7 @@ or declare it directly. `model` is a live id from the list above:
 [[delegators]]
 name = "claude-opus"
 llm_tool = "claude"
-model = "claude-opus-4-20250514"
+model = "claude-opus-4-6"
 # model_server omitted → resolves to the implicit anthropic-api default
 ```
 

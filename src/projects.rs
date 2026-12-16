@@ -375,7 +375,7 @@ mod tests {
     #[test]
     fn test_tool_markers_contains_expected_tools() {
         let tool_names: Vec<&str> = tool_markers().iter().map(|(t, _)| *t).collect();
-        for name in ["claude", "gemini", "codex", "grok"] {
+        for name in ["claude", "gemini", "codex", "grok", "agy"] {
             assert!(tool_names.contains(&name), "missing {name}");
         }
     }
@@ -388,6 +388,7 @@ mod tests {
             ("gemini", "GEMINI.md"),
             ("codex", "CODEX.md"),
             ("grok", "GROK.md"),
+            ("agy", "GEMINI.md"),
         ] {
             assert!(
                 pairs.contains(&(tool, "AGENTS.md")),
@@ -582,10 +583,11 @@ mod tests {
 
         let projects = discover_projects_with_git(temp.path());
         assert_eq!(projects.len(), 1);
-        assert_eq!(projects[0].llm_tools.len(), 3);
+        assert_eq!(projects[0].llm_tools.len(), 4);
         assert!(projects[0].llm_tools.contains(&"claude".to_string()));
         assert!(projects[0].llm_tools.contains(&"gemini".to_string()));
         assert!(projects[0].llm_tools.contains(&"codex".to_string()));
+        assert!(projects[0].llm_tools.contains(&"agy".to_string()));
     }
 
     #[test]
@@ -598,7 +600,7 @@ mod tests {
         let projects = discover_projects_with_git(temp.path());
         assert_eq!(projects.len(), 1);
         let tools = &projects[0].llm_tools;
-        for name in ["claude", "codex", "gemini", "grok"] {
+        for name in ["claude", "codex", "gemini", "grok", "agy"] {
             assert!(
                 tools.contains(&name.to_string()),
                 "AGENTS.md should match {name}"

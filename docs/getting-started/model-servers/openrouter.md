@@ -42,7 +42,7 @@ Then reference it from a delegator. The `model` is an OpenRouter model id (the
 [[delegators]]
 name = "codex-openrouter-sonnet"
 llm_tool = "codex"
-model = "anthropic/claude-3.5-sonnet"
+model = "anthropic/claude-sonnet-4"
 model_server = "openrouter"
 ```
 

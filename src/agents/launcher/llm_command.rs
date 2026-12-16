@@ -1460,6 +1460,45 @@ mod tests {
     }
 
     #[test]
+    fn test_build_llm_command_agy_uses_model_and_interactive_prompt() {
+        let tool = DetectedTool {
+            name: "agy".to_string(),
+            path: "/usr/local/bin/agy".to_string(),
+            version: "1.5.27".to_string(),
+            min_version: Some("1.0.0".to_string()),
+            version_ok: true,
+            model_aliases: vec!["gemini-4-neon-medium".to_string()],
+            command_template: "agy {{config_flags}}{{model_flag}}-i \"$(cat {{prompt_file}})\""
+                .to_string(),
+            capabilities: crate::config::ToolCapabilities::default(),
+            yolo_flags: vec!["--dangerously-skip-permissions".to_string()],
+            health_ok: true,
+        };
+        let config = make_test_config_with_tool(tool);
+        let cmd = build_llm_command_impl(
+            &config,
+            "agy",
+            "gemini-4-neon-medium",
+            "sess-a",
+            Path::new("/tmp/prompt.md"),
+            None,
+            None,
+            None,
+            &|_| true,
+        )
+        .expect("agy is detected");
+        assert!(cmd.starts_with("agy "), "got: {cmd}");
+        assert!(cmd.contains("--model gemini-4-neon-medium "), "got: {cmd}");
+        assert!(cmd.contains("-i \"$(cat /tmp/prompt.md)\""), "got: {cmd}");
+
+        let yolo = apply_yolo_flags(&config, &cmd, "agy");
+        assert!(
+            yolo.starts_with("agy --dangerously-skip-permissions "),
+            "got: {yolo}"
+        );
+    }
+
+    #[test]
     fn test_build_llm_command_template_interpolation() {
         let tool = make_detected_tool();
         let config = make_test_config_with_tool(tool);

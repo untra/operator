@@ -139,6 +139,7 @@ fn test_implicit_model_server_for_known_tools() {
         ("codex", "openai-api"),
         ("gemini", "google-api"),
         ("grok", "xai-api"),
+        ("agy", "google-api"),
     ];
     for (tool, kind) in pairs {
         assert_eq!(
@@ -152,12 +153,20 @@ fn test_implicit_model_server_for_known_tools() {
         implicit_model_server_for_tool("unknown").is_none(),
         "unknown tools have no implicit server; the delegator must name one"
     );
+    let implicit_names: Vec<String> = implicit_model_servers()
+        .into_iter()
+        .map(|s| s.name)
+        .collect();
+    assert_eq!(
+        implicit_names,
+        vec!["anthropic-api", "openai-api", "google-api", "xai-api"]
+    );
 }
 
 #[test]
 fn test_shipped_llm_tools_identity_table() {
     let names: Vec<&str> = shipped_llm_tools().iter().map(|t| t.tool_name).collect();
-    assert_eq!(names, vec!["claude", "codex", "gemini", "grok"]);
+    assert_eq!(names, vec!["claude", "codex", "gemini", "grok", "agy"]);
 
     let gemini = shipped_llm_tool_by_name("gemini").expect("gemini is shipped");
     assert_eq!(gemini.catalog_slug, "gemini-cli");
@@ -175,6 +184,13 @@ fn test_shipped_llm_tools_identity_table() {
     assert_eq!(grok.implicit_server, "xai-api");
     assert!(grok.markers.contains(&"AGENTS.md"));
     assert!(grok.markers.contains(&"GROK.md"));
+
+    let agy = shipped_llm_tool_by_name("agy").expect("agy is shipped");
+    assert_eq!(agy.catalog_slug, "agy");
+    assert_eq!(agy.tool_name, "agy");
+    assert_eq!(agy.implicit_server, "google-api");
+    assert!(agy.markers.contains(&"AGENTS.md"));
+    assert!(agy.markers.contains(&"GEMINI.md"));
 }
 
 #[test]

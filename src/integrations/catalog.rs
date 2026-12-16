@@ -476,6 +476,15 @@ pub fn all_integrations() -> Vec<CatalogEntry> {
             true,
             Alpha,
         ),
+        entry(
+            LlmTool,
+            "agy",
+            "Antigravity CLI",
+            Some("getting-started/agents/agy"),
+            Some("antigravity"),
+            true,
+            Alpha,
+        ),
         // --- Platforms ---
         entry(
             Platform,

@@ -1,6 +1,6 @@
 @font-face {
     font-family: "operator-icons";
-    src: url("./operator-icons.woff?5cf58b1793a95f28233e03f02e860594") format("woff");
+    src: url("./operator-icons.woff?1f3d164102b6895af9ae72d704fb1fea") format("woff");
 }
 
 i[class^="opi-"]:before, i[class*=" opi-"]:before {
@@ -95,6 +95,9 @@ i[class^="opi-"]:before, i[class*=" opi-"]:before {
 .opi-atlassian:before {
     content: "\f11b";
 }
-.opi-anthropic:before {
+.opi-antigravity:before {
     content: "\f11c";
+}
+.opi-anthropic:before {
+    content: "\f11d";
 }

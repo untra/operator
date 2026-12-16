@@ -2295,7 +2295,7 @@
           "default": null
         },
         "model_server": {
-          "description": "Name of a declared `ModelServer` (from `Config.model_servers`).\n`None` means use the `llm_tool`'s implicit vendor default\n(claude : anthropic-api, codex : openai-api, gemini : google-api).",
+          "description": "Name of a declared `ModelServer` (from `Config.model_servers`).\n`None` means use the `llm_tool`'s implicit vendor default\n(claude : anthropic-api, codex : openai-api, gemini/agy : google-api, grok : xai-api).",
           "type": [
             "string",
             "null"

@@ -481,19 +481,26 @@ mod tests {
 
     #[test]
     fn runtime_is_private_and_removed_on_drop() {
-        use std::os::unix::fs::PermissionsExt;
         let runtime =
             GitRuntime::create_with_token(&credential_config(), Some("secret-test-token")).unwrap();
         let path = runtime.path.clone();
-        assert_eq!(
-            fs::metadata(&path).unwrap().permissions().mode() & 0o777,
-            0o700
-        );
-        for file in ["credential", "env.sh", "tea/config.yml"] {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
             assert_eq!(
-                fs::metadata(path.join(file)).unwrap().permissions().mode() & 0o777,
-                0o600
+                fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+                0o700
             );
+            for file in ["credential", "env.sh", "tea/config.yml"] {
+                assert_eq!(
+                    fs::metadata(path.join(file)).unwrap().permissions().mode() & 0o777,
+                    0o600
+                );
+            }
+        }
+        #[cfg(not(unix))]
+        for file in ["credential", "env.sh", "tea/config.yml"] {
+            assert!(path.join(file).exists());
         }
         drop(runtime);
         assert!(!path.exists());

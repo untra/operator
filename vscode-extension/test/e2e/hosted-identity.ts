@@ -7,13 +7,54 @@ import { networkInterfaces } from "node:os";
 import * as path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
-import type {
-  Browser,
-  BrowserContext,
-  Page,
-  chromium as Chromium,
-} from "../../../e2e/node_modules/playwright";
 import { startHosted, requiredEnv, type Daemon } from "./daemon";
+
+interface PlaywrightResponse {
+  status(): number;
+  json(): Promise<unknown>;
+}
+
+interface PlaywrightRequestOptions {
+  data?: unknown;
+  headers?: Record<string, string>;
+}
+
+interface PlaywrightRequestContext {
+  get(url: string, options?: PlaywrightRequestOptions): Promise<PlaywrightResponse>;
+  post(url: string, options?: PlaywrightRequestOptions): Promise<PlaywrightResponse>;
+  put(url: string, options?: PlaywrightRequestOptions): Promise<PlaywrightResponse>;
+  delete(url: string, options?: PlaywrightRequestOptions): Promise<PlaywrightResponse>;
+}
+
+interface PlaywrightLocator {
+  fill(value: string): Promise<void>;
+  click(): Promise<void>;
+  waitFor(): Promise<void>;
+}
+
+interface PlaywrightPage {
+  goto(url: string): Promise<{ status(): number } | null>;
+  locator(selector: string): PlaywrightLocator;
+  waitForURL(predicate: (url: URL) => boolean): Promise<void>;
+  getByRole(role: string, options?: { name?: string | RegExp; exact?: boolean }): PlaywrightLocator;
+}
+
+interface PlaywrightBrowserContext {
+  request: PlaywrightRequestContext;
+  newPage(): Promise<PlaywrightPage>;
+  close(): Promise<void>;
+}
+
+interface PlaywrightBrowser {
+  newContext(): Promise<PlaywrightBrowserContext>;
+  close(): Promise<void>;
+}
+
+interface PlaywrightModule {
+  chromium: {
+    launch(): Promise<PlaywrightBrowser>;
+  };
+}
 
 const execute = promisify(execFile);
 
@@ -47,7 +88,7 @@ export async function waitFor<T>(
 }
 
 async function login(
-  page: Page,
+  page: PlaywrightPage,
   origin: string,
   providerId: string,
   username: string,
@@ -101,7 +142,7 @@ export async function hostedIdentity(extraToml = "") {
   }));
   const [admin, alice, bob] = users;
   assert(admin && alice && bob);
-  let browser: Browser | undefined;
+  let browser: PlaywrightBrowser | undefined;
   let daemon: Daemon | undefined;
   const stop = async () => {
     try {
@@ -246,12 +287,12 @@ export async function hostedIdentity(extraToml = "") {
     assert(providers[0]);
     const provider = providers[0].id;
     const requireE2e = createRequire(path.resolve(__dirname, "../../../../e2e/package.json"));
-    const { chromium } = requireE2e("playwright") as { chromium: typeof Chromium };
+    const { chromium } = requireE2e("playwright") as PlaywrightModule;
     browser = await chromium.launch();
     const adminContext = await browser.newContext();
     const adminPage = await adminContext.newPage();
     await login(adminPage, origin, provider, admin.username, admin.credentials[0]!.value);
-    const update = async (context: BrowserContext, url: string, data: object) => {
+    const update = async (context: PlaywrightBrowserContext, url: string, data: object) => {
       const csrf = await context.request.get(`${origin}/api/v1/auth/csrf`);
       assert.equal(csrf.status(), 200);
       const { csrf_token } = (await csrf.json()) as { csrf_token: string };

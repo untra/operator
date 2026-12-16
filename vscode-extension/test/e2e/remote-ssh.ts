@@ -28,7 +28,7 @@ export async function prepareRemoteSsh(
   await execute(
     resolveCliPathFromVSCodeExecutablePath(executable),
     [
-      ...(process.getuid?.() === 0 ? ["--no-sandbox"] : []),
+      ...(process.platform === "linux" ? ["--no-sandbox"] : []),
       "--user-data-dir",
       userDataDir,
       "--extensions-dir",

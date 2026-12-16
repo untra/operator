@@ -147,7 +147,9 @@ async function runScenario(scenario: string, executable: string) {
         "--disable-workspace-trust",
         "--skip-welcome",
         "--skip-release-notes",
-        ...(process.platform === "linux" ? ["--password-store=basic"] : []),
+        ...(process.platform === "linux"
+          ? ["--password-store=basic", "--no-sandbox", "--disable-gpu-sandbox"]
+          : []),
       ],
       extensionTestsEnv: {
         HOME: localHome,

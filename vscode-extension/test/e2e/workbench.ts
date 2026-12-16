@@ -20,7 +20,7 @@ export async function runPersistentWorkbench(options: TestOptions, timeoutMs = 1
     options.vscodeExecutablePath,
     [
       ...(options.launchArgs ?? []),
-      ...(process.platform === "linux" && process.getuid?.() === 0
+      ...(process.platform === "linux" && !(options.launchArgs ?? []).includes("--no-sandbox")
         ? ["--no-sandbox", "--disable-gpu-sandbox"]
         : []),
       "--new-window",

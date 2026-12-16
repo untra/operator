@@ -101,7 +101,7 @@ jobs:
         run: bun run test:webview
 
       - name: Lint shell scripts
-        run: shellcheck -S warning scripts/*.sh scripts/ci/*.sh
+        run: make lint-shell
 
       - name: Test signing scripts
         run: make test-shell
@@ -197,7 +197,6 @@ jobs:
             --set ingress.host=operator.example.com \
             --set ingress.tls.secretName=operator-tls \
             --set networkPolicy.enabled=true \
-            --set bootstrap.existingSecret=operator-bootstrap \
             > operator-chart.yaml
           helm template operator charts/operator \
             --set-json 'extraVolumes=[{"name":"custom-ca","configMap":{"name":"custom-ca"}}]' \
@@ -516,6 +515,11 @@ jobs:
           OPERATOR_RELAY_INTEGRATION_TEST_ENABLED: 'true'
         run: 'cargo test --locked --test it suites::relay_integration:: -- --nocapture --test-threads=1'
 
+      - name: Run relay integration tests
+        env:
+          OPERATOR_RELAY_INTEGRATION_TEST_ENABLED: 'true'
+        run: cargo test --locked --test relay_integration -- --nocapture --test-threads=1
+
       - name: Cleanup sessions
         if: always()
         run: |
@@ -672,6 +676,7 @@ jobs:
           sed 's/^version = ".*"/version = "'"$V"'"/' Cargo.toml > Cargo.toml.tmp && mv Cargo.toml.tmp Cargo.toml
           sed 's/^version = ".*"/version = "'"$V"'"/' opr8r/Cargo.toml > opr8r/Cargo.toml.tmp && mv opr8r/Cargo.toml.tmp opr8r/Cargo.toml
           cargo update --workspace
+          cargo update --workspace --manifest-path opr8r/Cargo.toml
 
       # Compile license material into the release binary. These are not
       # runtime settings. build.rs refuses an empty root keyring or issuer when

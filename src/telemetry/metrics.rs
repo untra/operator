@@ -173,9 +173,12 @@ mod tests {
 
     struct Capture(Arc<Mutex<Vec<ExportMetricsServiceRequest>>>);
     impl PushMetricExporter for Capture {
-        async fn export(&self, metrics: &ResourceMetrics) -> OTelSdkResult {
+        fn export(
+            &self,
+            metrics: &ResourceMetrics,
+        ) -> impl std::future::Future<Output = OTelSdkResult> + Send {
             self.0.lock().unwrap().push(metrics.into());
-            Ok(())
+            std::future::ready(Ok(()))
         }
         fn force_flush(&self) -> OTelSdkResult {
             Ok(())
@@ -239,7 +242,11 @@ mod tests {
                 panic!("auth counter")
             };
             assert_eq!(sum.data_points.len(), 1);
-            assert!(sum.data_points[0].attributes.is_empty());
+            assert!(
+                sum.data_points[0].attributes.is_empty(),
+                "{:?}",
+                sum.data_points[0].attributes
+            );
             assert!(matches!(sum.data_points[0].value, Some(Value::AsInt(value)) if value >= 1));
         }
         for name in [

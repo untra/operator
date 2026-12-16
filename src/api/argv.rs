@@ -67,6 +67,6 @@ mod tests {
     #[test]
     fn a_bare_double_dash_is_not_a_flag() {
         let cmd = ProviderCommand::new("gh", ["pr", "list", "--"]);
-        assert!(cmd.long_flags().is_empty());
+        assert!(cmd.long_flags().is_empty(), "expected empty");
     }
 }

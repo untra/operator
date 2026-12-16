@@ -492,6 +492,7 @@ REST API server configuration.
 
 | Property | Type | Required | Description |
 | --- | --- | --- | --- |
+| `deployment_mode` | → `DeploymentMode` | No | Local runs for one OS user. Hosted requires Premium and provisioned OIDC. |
 | `enabled` | `boolean` | No | Whether the REST API is enabled |
 | `host` | `string` | No | Address the REST API binds to. Defaults to `127.0.0.1` (local only) so the server is not reachable from other hosts. Set to `0.0.0.0` to expose it on all interfaces. |
 | `port` | `integer` | No | Port for the REST API server |
@@ -499,6 +500,10 @@ REST API server configuration.
 | `public_url` | `string` \| `null` | No | Externally reachable base URL (e.g. `https://operator.example.com`). Defaults to request host. |
 | `shutdown_drain_seconds` | `integer` | No | Maximum time to wait for active agents before shutdown cleanup begins. |
 | `shutdown_cleanup_seconds` | `integer` | No | Maximum time reserved for final callbacks and persistent cleanup. |
+
+### DeploymentMode
+
+Security boundary for the Operator server.
 
 ### EgressConfig
 
@@ -746,7 +751,7 @@ A delegator is a named {tool, model} pairing with optional launch configuration.
 | `display_name` | `string` \| `null` | No | Optional display name for UI |
 | `model_properties` | `object` | No | Arbitrary model properties (e.g., `reasoning_effort`, sandbox) |
 | `launch_config` | object | No | Optional launch configuration |
-| `model_server` | `string` \| `null` | No | Name of a declared `ModelServer` (from `Config.model_servers`). `None` means use the `llm_tool`'s implicit vendor default (claude : anthropic-api, codex : openai-api, gemini : google-api). |
+| `model_server` | `string` \| `null` | No | Name of a declared `ModelServer` (from `Config.model_servers`). `None` means use the `llm_tool`'s implicit vendor default (claude : anthropic-api, codex : openai-api, gemini/agy : google-api, grok : xai-api). |
 | `governance` | `string` \| `null` | No | Name of a `[[governance]]` policy enforced on every launch by this delegator. |
 | `remote_agent` | object | No | Declarative reference to a remote, named agent on another platform (e.g. an AGNT agent or an `OpenAI` Assistant; see [`crate::config::AgentProfile`]).  Export-only: Operator has no runtime client for those platforms, so a delegator carrying this CANNOT be launched locally - resolution errors out (see `delegator_resolution`). It is stored, listed, serialized into an `AgentProfile`, and - for `platform == "agnt"` - surfaced in the `--format agnt` workflow export as a native AGNT `agnt-agent` node, whose `agentId` is this reference's `id` (AGNT identifies agents by UUID, so the `id` must be the agent's UUID, not its display name). `None` = ordinary, locally launchable delegator. |
 | `x_agnt` | object | No | Opaque AGNT-namespaced extension fields, preserved verbatim across an `AgentProfile` round-trip so re-export is lossless (e.g. `memory`, `assignedWorkflows`, `creditLimit`). Operator never interprets this. |

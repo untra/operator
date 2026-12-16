@@ -185,7 +185,7 @@ mod tests {
     fn test_split_command_no_args() {
         let (prog, args) = EditorConfig::split_command("vim");
         assert_eq!(prog, "vim");
-        assert!(args.is_empty());
+        assert!(args.is_empty(), "{args:?}");
     }
 
     #[test]

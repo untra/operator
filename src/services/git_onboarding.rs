@@ -69,9 +69,14 @@ pub fn validate_github_token(token: &str) -> Result<String> {
 }
 
 pub fn validate_gitlab_token(token: &str) -> Result<String> {
+    validate_gitlab_at("https://gitlab.com/api/v4/user", token)
+}
+
+fn validate_gitlab_at(endpoint: &str, token: &str) -> Result<String> {
     let response = crate::http_client::blocking_client_builder()
+        .redirect(reqwest::redirect::Policy::none())
         .build()?
-        .get("https://gitlab.com/api/v4/user")
+        .get(endpoint)
         .header("Private-Token", token)
         .header("User-Agent", "operator")
         .send()
@@ -89,37 +94,7 @@ pub fn validate_gitlab_token(token: &str) -> Result<String> {
 }
 
 pub fn resolve_onboarding(provider: &str) -> Option<OnboardingStep> {
-    let meta = onboarding_spec_for_slug(provider)?;
-    if !is_cli_installed(meta.command) {
-        return Some(OnboardingStep::InstallCli {
-            install_url: meta.install_url.to_string(),
-            provider_display: meta.display_name.to_string(),
-        });
-    }
-    if let Some(token) = (!meta.auth_args.is_empty())
-        .then(|| grab_cli_token(meta.command, meta.auth_args))
-        .flatten()
-    {
-        let username = match provider {
-            "github" => validate_github_token(&token),
-            "gitlab" => validate_gitlab_token(&token),
-            _ => return None,
-        };
-        if let Ok(username) = username {
-            return Some(OnboardingStep::AutoConfigured {
-                username,
-                token,
-                provider: provider.to_string(),
-                provider_display: meta.display_name.to_string(),
-            });
-        }
-    }
-    Some(OnboardingStep::CollectToken {
-        pat_url: meta.pat_url.to_string(),
-        provider: provider.to_string(),
-        provider_display: meta.display_name.to_string(),
-        placeholder: meta.placeholder.to_string(),
-    })
+    resolve_for_host(&Config::default(), provider)
 }
 
 pub fn configure_git_provider(config: &mut Config, provider: &str, token_env: &str) -> Result<()> {
@@ -163,13 +138,18 @@ pub fn complete_git_onboarding(config: &mut Config, provider: &str, token: &str)
 }
 
 pub fn token_env_for(config: &Config, provider: &str) -> Option<String> {
-    match provider {
-        "github" => Some(config.git.github.token_env.clone()),
-        "gitlab" => Some(config.git.gitlab.token_env.clone()),
-        "gitea" => Some(config.git.gitea.token_env.clone()),
-        "forgejo" => Some(config.git.forgejo.token_env.clone()),
-        _ => None,
-    }
+    let name = match provider {
+        "github" => &config.git.github.token_env,
+        "gitlab" => &config.git.gitlab.token_env,
+        "gitea" => &config.git.gitea.token_env,
+        "forgejo" => &config.git.forgejo.token_env,
+        _ => return None,
+    };
+    Some(if name.is_empty() {
+        format!("{}_TOKEN", provider.to_ascii_uppercase())
+    } else {
+        name.clone()
+    })
 }
 
 pub fn shell_export_block(token_env: &str) -> String {
@@ -184,31 +164,94 @@ pub fn validate_token(provider: &str, token: &str) -> Result<String> {
     }
 }
 
-fn forge_base_url(config: &Config, provider: &str) -> Result<url::Url> {
-    let (host, default) = if provider == "forgejo" {
-        (config.git.forgejo.host.as_deref(), "codeberg.org")
-    } else {
-        (config.git.gitea.host.as_deref(), "gitea.com")
+pub fn provider_origin(config: &Config, provider: &str) -> Result<url::Url> {
+    let (host, default) = match provider {
+        "github" => (None, "github.com"),
+        "gitlab" => (config.git.gitlab.host.as_deref(), "gitlab.com"),
+        "forgejo" => (config.git.forgejo.host.as_deref(), "codeberg.org"),
+        "gitea" => (config.git.gitea.host.as_deref(), "gitea.com"),
+        _ => anyhow::bail!("Unsupported provider: {provider}"),
     };
     crate::types::pr::provider_base_url(host, default)
 }
 
+pub fn set_provider_host(config: &mut Config, provider: &str, host: &str) -> Result<()> {
+    let url = crate::types::pr::provider_base_url(Some(host), "")?;
+    let origin = url.origin().ascii_serialization();
+    match provider {
+        "github" => anyhow::ensure!(origin == "https://github.com", "Unsupported GitHub host"),
+        "gitlab" => {
+            config.git.gitlab.host =
+                Some(url[url::Position::BeforeHost..url::Position::AfterPort].to_owned());
+        }
+        "forgejo" => config.git.forgejo.host = Some(origin),
+        "gitea" => config.git.gitea.host = Some(origin),
+        _ => anyhow::bail!("Unsupported provider: {provider}"),
+    }
+    Ok(())
+}
+
 pub fn resolve_onboarding_with_config(config: &Config, provider: &str) -> Option<OnboardingStep> {
-    let mut step = resolve_onboarding(provider)?;
-    if matches!(provider, "gitea" | "forgejo") {
-        let base = forge_base_url(config, provider).ok()?;
-        if let OnboardingStep::CollectToken { pat_url, .. } = &mut step {
-            *pat_url = base.join("user/settings/applications").ok()?.to_string();
+    if provider == "github" {
+        return resolve_onboarding(provider);
+    }
+    resolve_for_host(config, provider)
+}
+
+fn resolve_for_host(config: &Config, provider: &str) -> Option<OnboardingStep> {
+    let meta = onboarding_spec_for_slug(provider)?;
+    if !is_cli_installed(meta.command) {
+        return Some(OnboardingStep::InstallCli {
+            install_url: meta.install_url.to_string(),
+            provider_display: meta.display_name.to_string(),
+        });
+    }
+    let host = provider_origin(config, provider).ok()?;
+    let hostname = &host[url::Position::BeforeHost..url::Position::AfterPort];
+    let mut auth_args = meta.auth_args.to_vec();
+    auth_args.extend(["--hostname", hostname]);
+    if let Some(token) = (!meta.auth_args.is_empty())
+        .then(|| grab_cli_token(meta.command, &auth_args))
+        .flatten()
+    {
+        let username = validate_token_with_config(config, provider, &token);
+        if let Ok(username) = username {
+            return Some(OnboardingStep::AutoConfigured {
+                username,
+                token,
+                provider: provider.to_string(),
+                provider_display: meta.display_name.to_string(),
+            });
         }
     }
-    Some(step)
+    Some(OnboardingStep::CollectToken {
+        pat_url: match provider {
+            "gitlab" => host
+                .join("-/user_settings/personal_access_tokens")
+                .ok()?
+                .to_string(),
+            "forgejo" | "gitea" => host.join("user/settings/applications").ok()?.to_string(),
+            _ => meta.pat_url.to_owned(),
+        },
+        provider: provider.to_string(),
+        provider_display: meta.display_name.to_string(),
+        placeholder: meta.placeholder.to_string(),
+    })
 }
 
 pub fn validate_token_with_config(config: &Config, provider: &str, token: &str) -> Result<String> {
+    if provider == "gitlab" {
+        return validate_gitlab_at(
+            provider_origin(config, provider)?
+                .join("api/v4/user")?
+                .as_str(),
+            token,
+        );
+    }
     if !matches!(provider, "gitea" | "forgejo") {
         return validate_token(provider, token);
     }
-    let base = forge_base_url(config, provider)?;
+    let base = provider_origin(config, provider)?;
     let git = crate::config::GitExecutionConfig {
         credentials: Some(crate::config::GitCredentialConfig {
             repository_url: base.join("operator/authentication")?.to_string(),

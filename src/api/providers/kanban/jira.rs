@@ -1101,8 +1101,8 @@ mod tests {
     #[test]
     fn test_issue_from_jira_without_links_defaults_empty() {
         let issue = &fixture_issues()[1];
-        assert!(issue.blocked_by.is_empty());
-        assert!(issue.subtasks.is_empty());
+        assert!(issue.blocked_by.is_empty(), "{:?}", issue.blocked_by);
+        assert!(issue.subtasks.is_empty(), "{:?}", issue.subtasks);
         assert_eq!(
             issue.parent.as_ref().map(|p| p.kind),
             Some(super::super::ParentKind::Issue)

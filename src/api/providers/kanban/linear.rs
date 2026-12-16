@@ -1518,7 +1518,11 @@ mod tests {
                 kind: super::super::ParentKind::Issue,
             })
         );
-        assert!(issues[1].blocked_by.is_empty());
+        assert!(
+            issues[1].blocked_by.is_empty(),
+            "{:?}",
+            issues[1].blocked_by
+        );
     }
 
     #[test]

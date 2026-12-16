@@ -649,7 +649,7 @@ mod tests {
         assert_eq!(req.field_type, "string");
         assert!(req.user_editable);
         assert!(!req.required);
-        assert!(req.options.is_empty());
+        assert!(req.options.is_empty(), "{:?}", req.options);
     }
 
     #[test]
@@ -661,7 +661,7 @@ mod tests {
         assert_eq!(req.review_type, "none");
         assert_eq!(req.permission_mode, "default");
         assert!(req.next_step.is_none());
-        assert!(req.outputs.is_empty());
+        assert!(req.outputs.is_empty(), "{:?}", req.outputs);
     }
 
     #[test]

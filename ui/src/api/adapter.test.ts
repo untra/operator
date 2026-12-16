@@ -580,3 +580,29 @@ test("issued API key secrets never enter Redux lifecycle state", async () => {
     api.mockRestore();
   }
 });
+
+test("resetSessionState destroys stopped query lifecycles so subsequent sessions do not reuse stale fetchers", async () => {
+  const firstStore = createApiStore();
+  const staleFetch = jest.fn(() => Promise.resolve("stale-session"));
+  const first = queryController(firstStore, host(), {
+    key: QUERY_KEYS.collections,
+    params: {},
+    fetch: staleFetch,
+  });
+  await first.start();
+  first.stop();
+
+  resetSessionState();
+
+  const secondStore = createApiStore();
+  const freshFetch = jest.fn(() => Promise.resolve("fresh-session"));
+  const second = queryController(secondStore, host(), {
+    key: QUERY_KEYS.collections,
+    params: {},
+    fetch: freshFetch,
+  });
+  const data = await second.start();
+  expect(data).toBe("fresh-session");
+  expect(freshFetch).toHaveBeenCalledTimes(1);
+  expect(staleFetch).toHaveBeenCalledTimes(1);
+});

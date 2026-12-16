@@ -68,3 +68,4 @@ coder-module/terraform.tfstate*
 superpowers/
 
 webcomponents/stories/__screenshots__/
+.mcp.json

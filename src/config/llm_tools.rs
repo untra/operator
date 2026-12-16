@@ -168,7 +168,7 @@ pub struct Delegator {
     pub launch_config: Option<DelegatorLaunchConfig>,
     /// Name of a declared `ModelServer` (from `Config.model_servers`).
     /// `None` means use the `llm_tool`'s implicit vendor default
-    /// (claude : anthropic-api, codex : openai-api, gemini : google-api).
+    /// (claude : anthropic-api, codex : openai-api, gemini/agy : google-api, grok : xai-api).
     #[serde(default)]
     pub model_server: Option<String>,
     /// Name of a `[[governance]]` policy enforced on every launch by this delegator.
@@ -330,6 +330,12 @@ const SHIPPED_LLM_TOOLS: &[ShippedLlmTool] = &[
         tool_name: "grok",
         implicit_server: "xai-api",
         markers: &[SHARED_AGENT_MARKER, "GROK.md"],
+    },
+    ShippedLlmTool {
+        catalog_slug: "agy",
+        tool_name: "agy",
+        implicit_server: "google-api",
+        markers: &[SHARED_AGENT_MARKER, "GEMINI.md"],
     },
 ];
 

@@ -1,0 +1,38 @@
+{
+  "$schema": "tool_config.schema.json",
+  "tool_name": "agy",
+  "display_name": "Antigravity CLI",
+  "version_command": "agy --version",
+  "min_version": "1.0.0",
+  "capabilities": {
+    "supports_sessions": false,
+    "supports_headless": true,
+    "supports_config_override": true,
+    "supports_permission_mode": false
+  },
+  "model_aliases": [
+    "gemini-4-neon-medium",
+    "gemini-4-neon-high",
+    "gemini-4-carbon-medium"
+  ],
+  "arg_mapping": {
+    "prompt": "-p",
+    "model": "--model",
+    "session_id": "--resume",
+    "quiet": "--output-format json"
+  },
+  "command_template": "agy {{config_flags}}{{model_flag}}-i \"$(cat {{prompt_file}})\"",
+  "yolo_flags": [
+    "--dangerously-skip-permissions"
+  ],
+  "skill_directories": {
+    "global": [
+      "~/.agents/skills/",
+      "~/.gemini/antigravity-cli/skills/"
+    ],
+    "project": [
+      ".agents/skills/",
+      "AGENTS.md"
+    ]
+  }
+}

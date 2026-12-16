@@ -1,3 +1,4 @@
+import { WorkflowItem } from "../workflow-actions";
 import * as vscode from "vscode";
 import { StatusItem } from "../status-item";
 import type { SectionContext, StatusSection } from "./types";
@@ -43,8 +44,9 @@ export class IssueTypeSection implements StatusSection {
     const count = this.state.types.length;
     if (this.state.apiAvailable) {
       return new StatusItem({
-        label: "Issue Types",
-        description: `${count} type${count !== 1 ? "s" : ""}`,
+        label: "Workflows",
+        tooltip: "Workflows are issue types: each defines the step graph a ticket runs.",
+        description: `${count} workflow${count !== 1 ? "s" : ""}`,
         icon: "check",
         collapsibleState: vscode.TreeItemCollapsibleState.Collapsed,
         sectionId: this.sectionId,
@@ -53,8 +55,9 @@ export class IssueTypeSection implements StatusSection {
     }
 
     return new StatusItem({
-      label: "Issue Types",
-      description: `${count} defaults (API offline)`,
+      label: "Workflows",
+      tooltip: "Workflows are issue types: each defines the step graph a ticket runs.",
+      description: "built-in defaults (API offline)",
       icon: "warning",
       collapsibleState: vscode.TreeItemCollapsibleState.Collapsed,
       sectionId: this.sectionId,
@@ -71,7 +74,7 @@ export class IssueTypeSection implements StatusSection {
       const modeLabel = type.mode === "autonomous" ? "autonomous" : "paired";
 
       items.push(
-        new StatusItem({
+        new WorkflowItem(type, this.state.apiAvailable, {
           label: type.key,
           description: `${type.name} · ${modeLabel}`,
           icon: iconName,
@@ -90,11 +93,11 @@ export class IssueTypeSection implements StatusSection {
     if (this.state.apiAvailable) {
       items.push(
         new StatusItem({
-          label: "Manage Issue Types",
+          label: "Manage Workflows",
           icon: "gear",
           command: {
-            command: "operator.openSettings",
-            title: "Open Settings",
+            command: "operator.openIssueTypes",
+            title: "Manage Workflows",
           },
           sectionId: this.sectionId,
         }),

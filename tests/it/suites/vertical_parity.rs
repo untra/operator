@@ -140,12 +140,31 @@ fn test_shipped_llm_tools_match_catalog_and_vscode() {
 fn test_model_implicit_for_matches_shipped_binaries() {
     let binaries: HashSet<&str> = shipped_llm_tools().iter().map(|t| t.tool_name).collect();
     for (slug, support) in model_supports() {
-        if let Some(tool) = support.implicit_for {
+        for tool in support.implicit_for {
             assert!(
                 binaries.contains(tool),
                 "model '{slug}' implicit_for '{tool}' is not a shipped binary"
             );
         }
+    }
+    for shipped in shipped_llm_tools() {
+        let support = model_supports()
+            .iter()
+            .find(|(slug, _)| *slug == shipped.implicit_server)
+            .map(|(_, s)| s)
+            .unwrap_or_else(|| {
+                panic!(
+                    "shipped tool '{}' implicit_server '{}' missing from model_supports",
+                    shipped.tool_name, shipped.implicit_server
+                )
+            });
+        assert!(
+            support.implicit_for.contains(&shipped.tool_name),
+            "model '{}' implicit_for {:?} missing shipped binary '{}'",
+            shipped.implicit_server,
+            support.implicit_for,
+            shipped.tool_name
+        );
     }
     for e in all_integrations() {
         if e.vertical == Vertical::LlmTool {

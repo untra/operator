@@ -363,7 +363,7 @@ mod tests {
 
         assert!(!preview.visible);
         assert!(preview.agent.is_none());
-        assert!(preview.content.is_empty());
+        assert_eq!(preview.content, "");
         assert_eq!(preview.scroll, 0);
         assert_eq!(preview.total_lines, 0);
         assert!(preview.error.is_none());
@@ -403,7 +403,7 @@ mod tests {
 
         assert!(preview.visible);
         assert!(preview.agent.is_some());
-        assert!(preview.content.is_empty());
+        assert_eq!(preview.content, "");
         assert_eq!(preview.total_lines, 0);
         assert_eq!(preview.error, Some("Failed to capture".to_string()));
     }
@@ -418,7 +418,7 @@ mod tests {
 
         assert!(!preview.visible);
         assert!(preview.agent.is_none());
-        assert!(preview.content.is_empty());
+        assert_eq!(preview.content, "");
         assert!(preview.error.is_none());
     }
 

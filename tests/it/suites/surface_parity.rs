@@ -205,7 +205,7 @@ fn test_extension_toml_schema_valid() {
     let parsed: ExtensionToml =
         toml::from_str(EXTENSION_TOML).expect("extension.toml must parse as valid Zed manifest");
 
-    assert!(!parsed.id.is_empty());
+    assert_ne!(parsed.id, "");
     assert!(parsed.schema_version >= 1);
 
     for (name, entry) in &parsed.slash_commands {

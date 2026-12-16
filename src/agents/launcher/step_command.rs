@@ -675,6 +675,6 @@ mod tests {
         let json = r#"{"tool":"claude","model":"sonnet","yolo":false,"opr8r":"opr8r"}"#;
         let ctx: StepLaunchContext = serde_json::from_str(json).unwrap();
         assert_eq!(ctx.delegator, None);
-        assert!(ctx.extra_flags.is_empty());
+        assert!(ctx.extra_flags.is_empty(), "{:?}", ctx.extra_flags);
     }
 }

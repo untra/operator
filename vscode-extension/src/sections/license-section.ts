@@ -38,6 +38,10 @@ export class LicenseSection implements StatusSection {
 
   private license: LicenseResponse | null = null;
 
+  get premium(): boolean {
+    return this.license?.premium === true;
+  }
+
   health(): SectionHealth {
     return this.license ? STATUS_HEALTH[this.license.status] : "Gray";
   }
@@ -52,7 +56,7 @@ export class LicenseSection implements StatusSection {
   }
 
   getTopLevelItem(_ctx: SectionContext): StatusItem {
-    const label = this.license ? STATUS_LABELS[this.license.status] : "API required";
+    const label = this.license ? STATUS_LABELS[this.license.status] : "License status unavailable";
     return new StatusItem({
       label: "License",
       description: label,
@@ -84,6 +88,11 @@ export class LicenseSection implements StatusSection {
       );
     } else {
       rows.push(this.row("Included", "Multiple local agents and local containers", "check"));
+    }
+    if (!this.premium) {
+      rows.push(
+        this.row("Explore Premium", "View Premium features and licensing", "link-external"),
+      );
     }
     return rows;
   }

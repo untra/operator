@@ -136,9 +136,7 @@ names appear only when talking about that specific provider.
 | CI Automation | Actions | CI/CD | Pipelines | Azure Pipelines | Actions | Actions |
 | Approval | Review | Approval | Approval | Approval | Review | Review |
 
-GitHub and GitLab are operational today; Bitbucket, Azure DevOps, Forgejo,
-and Gitea terminology above is provided for reference ahead of their
-`PrService` implementations.
+GitHub, GitLab, Forgejo, and Gitea support pull or merge requests. Bitbucket and Azure DevOps support detection only.
 
 ## Provider Detection
 
@@ -235,20 +233,14 @@ is what GitHub and GitLab already went through):
    `PrService` impl for that service in `src/api/pr_service.rs`.
 5. **Router wiring** - add the new service to the `match` in `pr_service_for`
    (`src/api/pr_service.rs`), replacing its `UnsupportedProviderError` arm.
-6. **Onboarding metadata** - once operational, add a `ProviderMeta` entry (and
-   a `meta_for` arm) in `src/app/git_onboarding.rs` so the TUI's onboarding
-   flow can walk a user through CLI install / token setup for it.
+6. **Onboarding** - implement host and credential setup in the shared Git onboarding service. Run `make bindings` to refresh the extension catalog. Add a named case to `vscode-extension/test/suite/git-section.test.ts` exercising the tree command and its saved provider.
 7. **Live test row** - add a `ProviderCase` to `PROVIDER_CASES` in
    `tests/it/suites/gitprovider_integration.rs` (a template comment there shows the
    shape) plus a `#[tokio::test]` calling `run_provider_case` for it.
 8. **Docs page + nav** - a `docs/getting-started/git/<provider>/index.md`
    page, added to `navigation.yml`.
 
-Forgejo (CLI `fj`, see
-[codeberg.org/forgejo-contrib/forgejo-cli](https://codeberg.org/forgejo-contrib/forgejo-cli))
-and Gitea (CLI `tea`, see
-[gitea.com/gitea/tea](https://gitea.com/gitea/tea)) are the most likely next
-operational candidates - both are currently detect-only (`Proto`).
+Gitea's official CLI is [gt](https://docs.gitea.com/cli/). Operator uses [Tea](https://gitea.com/gitea/tea) for its Gitea and Forgejo integrations. Install Tea 0.13 or later with the `tea api` command on execution targets that perform PR operations.
 
 ## Legacy Note
 
@@ -261,7 +253,7 @@ extend it for new provider support - follow the checklist above instead.
 ## Testing
 
 `tests/it/suites/gitprovider_integration.rs` drives the live `PrService` stack
-(`gh`/`glab`) against real, external test repositories. It's strictly
+(`gh`, `glab`, or `tea`) against real, external test repositories. It's strictly
 read-only - no create/write operations against any provider. Table-shape
 invariants (env-var name uniqueness, slug/provider matching) run under plain
 `cargo test`, no setup required:
@@ -282,8 +274,10 @@ The live per-provider tests are opt-in and gated on:
   repo.
 - `OPERATOR_GITPROVIDER_TEST_PR_GITLAB` - number of an open GitLab MR on that
   repo with **at least one comment**.
+- For Gitea, set `OPERATOR_GITPROVIDER_TEST_REPO_GITEA` and `OPERATOR_GITPROVIDER_TEST_PR_GITEA`.
+- For Forgejo, set `OPERATOR_GITPROVIDER_TEST_REPO_FORGEJO` and `OPERATOR_GITPROVIDER_TEST_PR_FORGEJO`.
 
-Each row also needs its CLI (`gh`, `glab`) installed and authenticated; a row
+Each row also needs its CLI (`gh`, `glab`, or `tea`) installed and authenticated; a row
 skips itself (rather than failing the suite) if its env var is unset or its
 CLI isn't available:
 

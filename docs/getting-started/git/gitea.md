@@ -7,6 +7,8 @@ layout: doc
 Operator uses **Tea 0.13 or newer with the `tea api` command** for Gitea PR operations.
 Install Tea on Operator and on each execution target that will create PRs. Operator does not install client binaries.
 
+[Gitea's official gt client](https://docs.gitea.com/cli/) is available for interactive use. Operator invokes Tea for this integration.
+
 ```toml
 [git]
 provider = "gitea"

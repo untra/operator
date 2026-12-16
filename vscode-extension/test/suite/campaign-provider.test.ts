@@ -1,23 +1,9 @@
-/**
- * Campaign tree provider tests: paywall without Premium, campaign -> wave ->
- * ticket children with it, and a context value per lifecycle state.
- */
-
 import * as assert from "node:assert";
 import * as sinon from "sinon";
 import { CampaignTreeProvider, type CampaignNode } from "../../src/campaign-provider";
 import { OperatorApiClient } from "../../src/api-client";
 import { launchSummary } from "../../src/campaign-commands";
-import type {
-  CampaignListResponse,
-  CampaignStatus,
-  CampaignStatusView,
-  LicenseResponse,
-} from "../../src/generated";
-
-function license(premium: boolean): LicenseResponse {
-  return { status: "valid", profile_id: "default", premium, terms: null, purchase_url: null };
-}
+import type { CampaignListResponse, CampaignStatus, CampaignStatusView } from "../../src/generated";
 
 function campaigns(...entries: Array<[string, CampaignStatus]>): CampaignListResponse {
   return {
@@ -86,21 +72,19 @@ suite("CampaignTreeProvider", () => {
     assert.deepStrictEqual(await roots(provider), []);
   });
 
-  test("shows one paywall row without Premium and lists nothing", async () => {
-    sandbox.stub(client, "license").resolves(license(false));
+  test("stays empty without Premium and skips both campaign and license requests", async () => {
+    const license = sandbox.stub(client, "license");
     const list = sandbox.stub(client, "listCampaigns").resolves(campaigns(["CAMP-0001", "draft"]));
     const provider = new CampaignTreeProvider();
     provider.setApiClient(client);
 
     const nodes = await roots(provider);
-    assert.strictEqual(nodes.length, 1);
-    assert.strictEqual(nodes[0]?.kind, "paywall");
-    assert.strictEqual(nodes[0]?.command?.command, "operator.openLicense");
+    assert.deepStrictEqual(nodes, []);
+    sinon.assert.notCalled(license);
     assert.ok(list.notCalled, "campaigns must not be fetched without Premium");
   });
 
   test("lists campaigns with a context value per lifecycle state", async () => {
-    sandbox.stub(client, "license").resolves(license(true));
     sandbox
       .stub(client, "listCampaigns")
       .resolves(
@@ -108,6 +92,7 @@ suite("CampaignTreeProvider", () => {
       );
     const provider = new CampaignTreeProvider();
     provider.setApiClient(client);
+    provider.setPremium(true);
 
     const nodes = await roots(provider);
     assert.deepStrictEqual(
@@ -121,11 +106,11 @@ suite("CampaignTreeProvider", () => {
   });
 
   test("expands a campaign into waves, and a wave into its tickets", async () => {
-    sandbox.stub(client, "license").resolves(license(true));
     sandbox.stub(client, "listCampaigns").resolves(campaigns(["CAMP-0001", "draft"]));
     sandbox.stub(client, "campaignStatus").resolves(statusView("CAMP-0001"));
     const provider = new CampaignTreeProvider();
     provider.setApiClient(client);
+    provider.setPremium(true);
 
     const [campaign] = await roots(provider);
     assert.ok(campaign);
@@ -143,10 +128,31 @@ suite("CampaignTreeProvider", () => {
     );
   });
 
-  test("shows an error row when the server refuses", async () => {
-    sandbox.stub(client, "license").rejects(new Error("boom"));
+  test("revocation clears premium roots and ignores a pending campaign request", async () => {
+    const pending = sinon.promise<CampaignListResponse>();
+    const list = sandbox.stub(client, "listCampaigns");
+    list.onFirstCall().resolves(campaigns(["CAMP-1", "draft"]));
+    list.onSecondCall().returns(pending);
+    const detail = sandbox.stub(client, "campaignStatus");
     const provider = new CampaignTreeProvider();
     provider.setApiClient(client);
+    provider.setPremium(true);
+    const [old] = await roots(provider);
+    assert.ok(old);
+    const refresh = provider.refresh();
+    provider.setPremium(false);
+    await pending.resolve(campaigns(["CAMP-2", "draft"]));
+    await refresh;
+    assert.deepStrictEqual(await roots(provider), []);
+    assert.deepStrictEqual(await provider.getChildren(old), []);
+    sinon.assert.calledTwice(list);
+    sinon.assert.notCalled(detail);
+  });
+  test("shows an error row when the server refuses", async () => {
+    sandbox.stub(client, "listCampaigns").rejects(new Error("boom"));
+    const provider = new CampaignTreeProvider();
+    provider.setApiClient(client);
+    provider.setPremium(true);
 
     const nodes = await roots(provider);
     assert.strictEqual(nodes.length, 1);

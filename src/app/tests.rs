@@ -1835,7 +1835,7 @@ mod key_dispatch {
         assert_dashboard_untouched(&app);
         app.dispatch_key(key(KeyCode::Esc)).await.unwrap();
         assert!(!app.git_token_dialog.visible);
-        assert!(app.git_token_dialog.token().is_empty());
+        assert_eq!(app.git_token_dialog.token(), "");
     }
 
     #[tokio::test]

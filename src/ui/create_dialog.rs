@@ -533,7 +533,7 @@ impl CreateDialog {
 
         // Instructions
         let instructions = Paragraph::new(Line::from(vec![Span::styled(
-            "Select template type:",
+            "w New workflow / r Create tickets from records",
             Style::default().fg(Color::Gray),
         )]));
         frame.render_widget(instructions, chunks[0]);
@@ -973,7 +973,7 @@ mod tests {
         assert_eq!(dialog.step, CreateDialogStep::Template);
         assert!(dialog.selected_template.is_none());
         assert!(dialog.selected_project.is_none());
-        assert!(!dialog.templates.is_empty());
+        assert!(!dialog.templates.is_empty(), "expected non-empty");
         assert!(dialog.template_state.selected().is_some());
     }
 

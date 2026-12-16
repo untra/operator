@@ -5,14 +5,6 @@ import type { SectionId, SectionHealth } from "../generated";
 import type { TargetResponse } from "../generated/TargetResponse";
 import { discoverApiUrl, OperatorApiClient } from "../api-client";
 
-/**
- * Remote Targets section - SSH hosts and Coder workspaces, and whether this
- * configuration may currently launch onto them.
- *
- * Stays visible without a licence: hiding it would make Premium look like a
- * missing feature rather than a locked one. Registering and probing targets
- * happens in the hosted Operator UI, which the rows link out to.
- */
 export class RemoteTargetsSection implements StatusSection {
   readonly sectionId: SectionId = "remote-targets";
   readonly prerequisites: SectionId[] = [];
@@ -44,7 +36,7 @@ export class RemoteTargetsSection implements StatusSection {
   getTopLevelItem(_ctx: SectionContext): StatusItem {
     const description = this.apiAvailable
       ? this.targets.length === 0
-        ? "Premium · none configured"
+        ? "None configured"
         : `${this.targets.length} configured`
       : "API required";
     return new StatusItem({
@@ -55,6 +47,10 @@ export class RemoteTargetsSection implements StatusSection {
         this.targets.length > 0
           ? vscode.TreeItemCollapsibleState.Collapsed
           : vscode.TreeItemCollapsibleState.None,
+      command:
+        this.apiAvailable && this.targets.length === 0
+          ? { command: "operator.openRemoteTargets", title: "Manage Remote Targets" }
+          : undefined,
       sectionId: this.sectionId,
       health: this.health(),
     });

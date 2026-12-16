@@ -66,7 +66,7 @@ mod tests {
 
         let resp = health(State(state)).await;
         assert_eq!(resp.status, "ok");
-        assert!(!resp.version.is_empty());
+        assert_ne!(resp.version, "");
         // Directory identity is derived from the working root (parent of .tickets).
         assert_eq!(resp.directory_name, "acme");
         assert_eq!(resp.directory_id.len(), 12);

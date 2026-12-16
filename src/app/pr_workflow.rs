@@ -117,7 +117,7 @@ impl App {
                     self.notification_service
                         .notify(NotificationEvent::PrReadyToMerge {
                             project: String::new(), // Project unknown in this context
-                            ticket_id: ticket_id.clone(),
+                            ticket_id,
                             pr_number,
                         });
                 }
@@ -150,7 +150,7 @@ impl App {
                     self.notification_service
                         .notify(NotificationEvent::PrChangesRequested {
                             project: String::new(), // Project unknown in this context
-                            ticket_id: ticket_id.clone(),
+                            ticket_id,
                             pr_number,
                         });
                 }

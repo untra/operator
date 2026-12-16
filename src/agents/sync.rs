@@ -1440,7 +1440,7 @@ mod tests {
 
         // No agents at all
         let resumed = sync.check_detach_signals(&mut state).unwrap();
-        assert!(resumed.is_empty());
+        assert!(resumed.is_empty(), "{resumed:?}");
     }
 
     #[test]
@@ -1473,7 +1473,7 @@ mod tests {
 
         // No signal file exists
         let resumed = sync.check_detach_signals(&mut state).unwrap();
-        assert!(resumed.is_empty());
+        assert!(resumed.is_empty(), "{resumed:?}");
         // Agent should still be awaiting
         let agent = state.agent_by_ticket("FEAT-123").unwrap();
         assert_eq!(agent.status, "awaiting_input");
@@ -1590,7 +1590,7 @@ mod tests {
         let _ = fs::remove_file(signal_file);
 
         // Agent should NOT have resumed (content unchanged)
-        assert!(resumed.is_empty());
+        assert!(resumed.is_empty(), "{resumed:?}");
         let agent = state.agent_by_ticket("FEAT-unchanged").unwrap();
         assert_eq!(agent.status, "awaiting_input");
     }
@@ -1845,7 +1845,7 @@ mod tests {
                 .unwrap();
 
             assert_eq!(group(&f).phase, MultiAgentPhase::Voting);
-            assert!(result.completed.is_empty());
+            assert!(result.completed.is_empty(), "{:?}", result.completed);
         }
 
         #[test]

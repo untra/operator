@@ -37,7 +37,7 @@ export class KanbanSection implements StatusSection {
 
   async check(ctx: SectionContext): Promise<void> {
     const config = await ctx.readConfigToml();
-    const kanbanSection = config.kanban as Record<string, unknown> | undefined;
+    const kanbanSection = config?.kanban as Record<string, unknown> | undefined;
     const providers: KanbanProviderState[] = [];
 
     if (kanbanSection) {

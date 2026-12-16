@@ -15,6 +15,8 @@ pub enum GitOnboardingState {
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema, JsonSchema, TS)]
 #[ts(export)]
 pub struct GitProviderOnboardingResponse {
+    /// Effective origin for provider authentication.
+    pub host: String,
     pub slug: String,
     pub label: String,
     pub docs_url: String,
@@ -48,6 +50,13 @@ pub struct ValidateGitTokenResponse {
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema, JsonSchema, TS)]
 #[ts(export)]
 pub struct WriteGitConfigRequest {
+    /// Selected origin for host-bound native setup.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host: Option<String>,
+    /// Validate this credential before saving and adopt it for this session.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(write_only, format = Password)]
+    pub token: Option<String>,
     pub provider: String,
     pub token_env: String,
 }
@@ -74,4 +83,16 @@ pub struct SetGitSessionEnvRequest {
 #[ts(export)]
 pub struct SetGitSessionEnvResponse {
     pub shell_export_block: String,
+}
+
+#[derive(Debug, Serialize, ToSchema, TS)]
+#[ts(export)]
+pub struct GitStatusResponse {
+    pub provider: Option<String>,
+    pub enabled_providers: Vec<String>,
+    pub host: Option<String>,
+    pub token_env: Option<String>,
+    pub token_present: bool,
+    pub branch_format: String,
+    pub use_worktrees: bool,
 }

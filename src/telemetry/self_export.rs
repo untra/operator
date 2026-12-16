@@ -73,11 +73,14 @@ impl RedactingExporter {
 }
 
 impl SpanExporter for RedactingExporter {
-    async fn export(&self, batch: Vec<SpanData>) -> OTelSdkResult {
+    fn export(
+        &self,
+        batch: Vec<SpanData>,
+    ) -> impl std::future::Future<Output = OTelSdkResult> + Send {
         self.submit(OtlpPayload::Traces(ExportTraceServiceRequest {
             resource_spans: group_spans_by_resource_and_scope(batch, &self.resource),
         }));
-        Ok(())
+        std::future::ready(Ok(()))
     }
     fn set_resource(&mut self, resource: &Resource) {
         self.resource = resource.into();
@@ -85,11 +88,14 @@ impl SpanExporter for RedactingExporter {
 }
 
 impl LogExporter for RedactingExporter {
-    async fn export(&self, batch: LogBatch<'_>) -> OTelSdkResult {
+    fn export(
+        &self,
+        batch: LogBatch<'_>,
+    ) -> impl std::future::Future<Output = OTelSdkResult> + Send {
         self.submit(OtlpPayload::Logs(ExportLogsServiceRequest {
             resource_logs: group_logs_by_resource_and_scope(&batch, &self.resource),
         }));
-        Ok(())
+        std::future::ready(Ok(()))
     }
     fn set_resource(&mut self, resource: &Resource) {
         self.resource = resource.into();
@@ -97,9 +103,12 @@ impl LogExporter for RedactingExporter {
 }
 
 impl PushMetricExporter for RedactingExporter {
-    async fn export(&self, metrics: &ResourceMetrics) -> OTelSdkResult {
+    fn export(
+        &self,
+        metrics: &ResourceMetrics,
+    ) -> impl std::future::Future<Output = OTelSdkResult> + Send {
         self.submit(OtlpPayload::Metrics(metrics.into()));
-        Ok(())
+        std::future::ready(Ok(()))
     }
     fn force_flush(&self) -> OTelSdkResult {
         Ok(())

@@ -668,7 +668,10 @@ suite("MCP Connect Test Suite", () => {
         const descriptor = await loadFixture("mcp-descriptor-response-stdio.json");
         fetchStub.resolves(new Response(JSON.stringify(descriptor), { status: 200 }));
 
-        await connectMcpServer(undefined);
+        const refresh = sinon.stub<[], Promise<void>>().resolves();
+        await connectMcpServer(undefined, refresh);
+        sinon.assert.calledTwice(refresh);
+        assert.ok(refresh.firstCall.calledBefore(infoStub.firstCall));
 
         const parsed = JSON.parse(await fs.readFile(globalPath, "utf-8")) as {
           mcpServers: { operator: { command: string } };

@@ -9,11 +9,12 @@
 import * as assert from "node:assert";
 import * as sinon from "sinon";
 import * as vscode from "vscode";
-import * as fs from "node:fs/promises";
+import fs from "node:fs/promises";
 import * as path from "node:path";
 import * as os from "node:os";
 import type { StatusItem } from "../../src/status-provider";
 import { StatusTreeProvider } from "../../src/status-provider";
+import * as connection from "../../src/connection";
 import * as configPaths from "../../src/config-paths";
 import * as walkthrough from "../../src/walkthrough";
 import * as operatorBinary from "../../src/operator-binary";
@@ -73,6 +74,12 @@ suite("Status Provider Test Suite", () => {
 
   setup(async () => {
     sandbox = sinon.createSandbox();
+    sandbox.stub(connection, "currentConnection").returns({
+      selection: { kind: "local" },
+      origin: "http://localhost:7008",
+      assessment: undefined,
+      signal: new AbortController().signal,
+    });
 
     // Create temp directory for session files
     tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "status-provider-test-"));
@@ -95,29 +102,62 @@ suite("Status Provider Test Suite", () => {
     }
   });
 
+  test("overlapping refreshes read each config once and publish only the newer tree", async () => {
+    const olderPath = path.join(tempDir, "older.toml");
+    const newerPath = path.join(tempDir, "newer.toml");
+    const configPath = sandbox.stub(configPaths, "getResolvedConfigPath").returns(olderPath);
+    sandbox.stub(configPaths, "configFileExists").resolves(true);
+    sandbox.stub(configPaths, "resolveWorkingDirectory").returns(tempDir);
+
+    const olderRead = sinon.promise<string>();
+    const newerRead = sinon.promise<string>();
+    const readFile = sandbox.stub(fs, "readFile").callThrough();
+    const olderCalls = readFile.withArgs(olderPath, "utf-8").returns(olderRead);
+    const newerCalls = readFile.withArgs(newerPath, "utf-8").returns(newerRead);
+
+    const provider = new StatusTreeProvider(createMockContext(sandbox, tempDir));
+    provider.setWebhookServer({ isRunning: () => true, getPort: () => 7009 });
+    const published = sandbox.spy();
+    provider.onDidChangeTreeData(published);
+
+    const older = provider.setTicketsDir(tempDir);
+    assert.ok(olderCalls.called);
+    configPath.returns(newerPath);
+    const newer = provider.refresh();
+    await newerRead.resolve('[sessions]\nwrapper = "tmux"\n[git]\nprovider = "gitlab"');
+
+    const assertNewerTree = () => {
+      const items = provider.getChildren();
+      assert.strictEqual(findChild(items, "Git")?.description, "GitLab");
+      const connections = findChild(items, "Connections");
+      assert.ok(connections);
+      assert.strictEqual(
+        findChild(provider.getChildren(connections), "Session Wrapper")?.description,
+        "tmux",
+      );
+      sinon.assert.calledOnce(published);
+    };
+    try {
+      await newer;
+      assertNewerTree();
+    } finally {
+      await olderRead.resolve('[sessions]\nwrapper = "zellij"\n[git]\nprovider = "github"');
+      await older;
+    }
+    assertNewerTree();
+    sinon.assert.calledOnce(olderCalls);
+    sinon.assert.calledOnce(newerCalls);
+  });
+
   suite("webhook status rendering", () => {
-    test("shows pass icon and Running description when webhook is running", async () => {
+    test("shows the webhook icon and running port when the webhook is active", async () => {
       const mockContext = createMockContext(sandbox, "/fake/working-dir");
       sandbox.stub(configPaths, "configFileExists").resolves(true);
       sandbox.stub(configPaths, "getResolvedConfigPath").returns("");
       sandbox.stub(configPaths, "resolveWorkingDirectory").returns("/fake/working-dir");
 
-      // Write a real session file in the temp directory
-      const operatorDir = path.join(tempDir, "operator");
-      await fs.mkdir(operatorDir, { recursive: true });
-      await fs.writeFile(
-        path.join(operatorDir, "vscode-session.json"),
-        JSON.stringify({
-          wrapper: "vscode",
-          port: 7009,
-          pid: 12345,
-          version: "0.1.26",
-          startedAt: "2024-01-01T00:00:00Z",
-          workspace: "/fake/workspace",
-        }),
-      );
-
       const provider = new StatusTreeProvider(mockContext);
+      provider.setWebhookServer({ isRunning: () => true, getPort: () => 7009 });
       await provider.setTicketsDir(tempDir);
 
       const sections = provider.getChildren();
@@ -129,7 +169,7 @@ suite("Status Provider Test Suite", () => {
       assert.ok(webhook, "Should have Webhook item");
 
       const icon = webhook.iconPath as vscode.ThemeIcon;
-      assert.strictEqual(icon.id, "pass", "Webhook icon should be pass when running");
+      assert.strictEqual(icon.id, "operator-webhook");
       assert.ok(
         (webhook.description as string).includes("Running"),
         `Description "${webhook.description}" should contain "Running"`,
@@ -140,13 +180,17 @@ suite("Status Provider Test Suite", () => {
       );
     });
 
-    test("shows circle-slash icon and Stopped when webhook is not running", async () => {
+    test("shows the webhook icon and Stopped when the webhook is inactive", async () => {
       const mockContext = createMockContext(sandbox, "/fake/working-dir");
       sandbox.stub(configPaths, "configFileExists").resolves(true);
       sandbox.stub(configPaths, "getResolvedConfigPath").returns("");
       sandbox.stub(configPaths, "resolveWorkingDirectory").returns("/fake/working-dir");
 
-      // No session file - webhook not running
+      await fs.mkdir(path.join(tempDir, "operator"), { recursive: true });
+      await fs.writeFile(
+        path.join(tempDir, "operator", "vscode-session.json"),
+        JSON.stringify({ port: 7009 }),
+      );
       const provider = new StatusTreeProvider(mockContext);
       await provider.setTicketsDir(tempDir);
 
@@ -159,11 +203,7 @@ suite("Status Provider Test Suite", () => {
       assert.ok(webhook, "Should have Webhook item");
 
       const icon = webhook.iconPath as vscode.ThemeIcon;
-      assert.strictEqual(
-        icon.id,
-        "circle-slash",
-        "Webhook icon should be circle-slash when stopped",
-      );
+      assert.strictEqual(icon.id, "operator-webhook");
       assert.strictEqual(webhook.description, "Stopped", 'Description should be "Stopped"');
     });
   });
@@ -228,28 +268,14 @@ suite("Status Provider Test Suite", () => {
   });
 
   suite("session wrapper item", () => {
-    test("shows pass icon with VS Code Terminal when wrapper defaults to vscode and webhook running", async () => {
+    test("shows Unknown when the config cannot be read", async () => {
       const mockContext = createMockContext(sandbox, "/fake/working-dir");
       sandbox.stub(configPaths, "configFileExists").resolves(true);
       sandbox.stub(configPaths, "getResolvedConfigPath").returns("");
       sandbox.stub(configPaths, "resolveWorkingDirectory").returns("/fake/working-dir");
 
-      // Write webhook session file so webhook shows as running
-      const operatorDir = path.join(tempDir, "operator");
-      await fs.mkdir(operatorDir, { recursive: true });
-      await fs.writeFile(
-        path.join(operatorDir, "vscode-session.json"),
-        JSON.stringify({
-          wrapper: "vscode",
-          port: 7009,
-          pid: 12345,
-          version: "0.1.26",
-          startedAt: "2024-01-01T00:00:00Z",
-          workspace: "/fake/workspace",
-        }),
-      );
-
       const provider = new StatusTreeProvider(mockContext);
+      provider.setWebhookServer({ isRunning: () => true, getPort: () => 7009 });
       await provider.setTicketsDir(tempDir);
 
       const sections = provider.getChildren();
@@ -260,16 +286,10 @@ suite("Status Provider Test Suite", () => {
       const wrapper = findChild(children, "Session Wrapper");
       assert.ok(wrapper, "Should have Session Wrapper item");
 
-      const icon = wrapper.iconPath as vscode.ThemeIcon;
-      assert.strictEqual(
-        icon.id,
-        "pass",
-        "Should show pass icon when vscode wrapper and webhook running",
-      );
-      assert.strictEqual(wrapper.description, "VS Code Terminal");
+      assert.strictEqual(wrapper.description, "Unknown");
     });
 
-    test("shows warning icon when wrapper is not vscode", async () => {
+    test("identifies the configured CLI wrapper", async () => {
       const mockContext = createMockContext(sandbox, "/fake/working-dir");
       sandbox.stub(configPaths, "configFileExists").resolves(true);
       sandbox.stub(configPaths, "resolveWorkingDirectory").returns("/fake/working-dir");
@@ -291,13 +311,13 @@ suite("Status Provider Test Suite", () => {
       assert.ok(wrapper, "Should have Session Wrapper item");
 
       const icon = wrapper.iconPath as vscode.ThemeIcon;
-      assert.strictEqual(icon.id, "warning", "Should show warning icon for non-vscode wrapper");
+      assert.strictEqual(icon.id, "terminal", "CLI wrapper should have a terminal icon");
       assert.strictEqual(wrapper.description, "tmux");
     });
   });
 
   suite("MCP status row", () => {
-    test("describes editor registration instead of a boolean Connected", async () => {
+    test("requires API verification before claiming an editor registration", async () => {
       const mockContext = createMockContext(sandbox, "/fake/working-dir");
       sandbox.stub(configPaths, "configFileExists").resolves(true);
       sandbox.stub(configPaths, "getResolvedConfigPath").returns("");
@@ -321,12 +341,88 @@ suite("Status Provider Test Suite", () => {
       const children = provider.getChildren(connections);
       const mcp = findChild(children, "MCP");
       assert.ok(mcp, "Should have MCP item");
-      assert.strictEqual(mcp.description, "editor");
+      assert.strictEqual(mcp.description, "API required");
     });
   });
 
+  test("free profiles offer Explore Premium only under the final License section", async () => {
+    const client = apiClient.OperatorApiClient.prototype;
+    const license = sandbox.stub(client, "license").resolves({
+      status: "missing",
+      premium: false,
+      profile_id: "free",
+      terms: null,
+      purchase_url: null,
+    });
+    const targets = sandbox.stub(client, "listTargets");
+    const provider = new StatusTreeProvider(createMockContext(sandbox));
+    await provider.refresh();
+    const rows = provider.getChildren();
+    const last = rows.at(-1);
+    assert.ok(last);
+    assert.strictEqual(last.label, "License");
+    assert.strictEqual(last.description, "Free");
+    assert.strictEqual(
+      findChild(provider.getChildren(last), "Explore Premium")?.command?.command,
+      "operator.openLicense",
+    );
+    assert.ok(!findChild(rows, "Remote Targets"));
+    sinon.assert.calledOnce(license);
+    sinon.assert.notCalled(targets);
+  });
+  test("a local premium profile exposes empty target management before License, then hides it on expiry", async () => {
+    const api = apiClient.OperatorApiClient.prototype;
+    const license = sandbox.stub(api, "license");
+    const base = { profile_id: "local", terms: null, purchase_url: null };
+    license.onFirstCall().resolves({ ...base, status: "valid", premium: true });
+    license.onSecondCall().resolves({ ...base, status: "expired", premium: false });
+    license.onThirdCall().rejects(new Error("offline"));
+    const targets = sandbox.stub(api, "listTargets").resolves({ targets: [], total: 0 });
+    const entitlement = sandbox.spy();
+    const provider = new StatusTreeProvider(createMockContext(sandbox), entitlement);
+    await provider.refresh();
+    let rows = provider.getChildren();
+    assert.deepStrictEqual(getSectionLabels(rows).slice(-2), ["Remote Targets", "License"]);
+    assert.strictEqual(rows.at(-2)?.command?.command, "operator.openRemoteTargets");
+    await provider.refresh();
+    rows = provider.getChildren();
+    assert.ok(!findChild(rows, "Remote Targets"));
+    assert.strictEqual(rows.at(-1)?.description, "Expired");
+    await provider.refresh();
+    assert.strictEqual(provider.getChildren().at(-1)?.description, "License status unavailable");
+    assert.deepStrictEqual(entitlement.args, [[true], [false], [false]]);
+    sinon.assert.calledOnce(targets);
+    sinon.assert.calledThrice(license);
+  });
+
+  test("a late license from a cleared profile cannot expose premium features", async () => {
+    const api = apiClient.OperatorApiClient.prototype;
+    const pending = sinon.promise<Awaited<ReturnType<typeof api.license>>>();
+    const free = {
+      profile_id: "free",
+      terms: null,
+      purchase_url: null,
+      premium: false,
+      status: "missing",
+    } as const;
+    const license = sandbox.stub(api, "license");
+    license.onFirstCall().returns(pending);
+    license.onSecondCall().resolves(free);
+    const targets = sandbox.stub(api, "listTargets");
+    const publish = sandbox.spy();
+    const provider = new StatusTreeProvider(createMockContext(sandbox), publish);
+    const old = provider.refresh();
+    await Promise.resolve();
+    provider.clearConnection();
+    await provider.refresh();
+    await pending.resolve({ ...free, profile_id: "old", status: "valid", premium: true });
+    await old;
+    assert.ok(!findChild(provider.getChildren(), "Remote Targets"));
+    assert.ok(!publish.calledWith(true));
+    sinon.assert.notCalled(targets);
+  });
   suite("progressive disclosure", () => {
-    test("tier 0: only Configuration when config not ready", async () => {
+    test("tier 0: connection choice is available before setup", async () => {
       const mockContext = createMockContext(sandbox);
       sandbox.stub(configPaths, "configFileExists").resolves(false);
       sandbox.stub(configPaths, "getResolvedConfigPath").returns("");
@@ -336,7 +432,7 @@ suite("Status Provider Test Suite", () => {
       await provider.setTicketsDir(tempDir);
 
       const labels = getSectionLabels(provider.getChildren());
-      assert.deepStrictEqual(labels, ["Configuration", "Workflows", "Remote Targets", "License"]);
+      assert.deepStrictEqual(labels, ["Configuration", "Connections", "License"]);
     });
 
     test("tier 1: Configuration + Connections when config ready but no connections", async () => {
@@ -349,13 +445,7 @@ suite("Status Provider Test Suite", () => {
       await provider.setTicketsDir(tempDir);
 
       const labels = getSectionLabels(provider.getChildren());
-      assert.deepStrictEqual(labels, [
-        "Configuration",
-        "Connections",
-        "Workflows",
-        "Remote Targets",
-        "License",
-      ]);
+      assert.deepStrictEqual(labels, ["Configuration", "Connections", "License"]);
     });
 
     test("tier 2: adds Kanban, LLM Tools, Model Servers, Git, Issue Types when connections ready", async () => {
@@ -364,22 +454,8 @@ suite("Status Provider Test Suite", () => {
       sandbox.stub(configPaths, "getResolvedConfigPath").returns("");
       sandbox.stub(configPaths, "resolveWorkingDirectory").returns("/fake/working-dir");
 
-      // Write webhook session file so connections are ready
-      const operatorDir = path.join(tempDir, "operator");
-      await fs.mkdir(operatorDir, { recursive: true });
-      await fs.writeFile(
-        path.join(operatorDir, "vscode-session.json"),
-        JSON.stringify({
-          wrapper: "vscode",
-          port: 7009,
-          pid: 12345,
-          version: "0.1.26",
-          startedAt: "2024-01-01T00:00:00Z",
-          workspace: "/fake/workspace",
-        }),
-      );
-
       const provider = new StatusTreeProvider(mockContext);
+      provider.setWebhookServer({ isRunning: () => true, getPort: () => 7009 });
       await provider.setTicketsDir(tempDir);
 
       const labels = getSectionLabels(provider.getChildren());
@@ -390,10 +466,8 @@ suite("Status Provider Test Suite", () => {
         "LLM Tools",
         "Model Servers",
         "Git",
-        "Issue Types",
-        "Delegators",
         "Workflows",
-        "Remote Targets",
+        "Delegators",
         "License",
       ]);
     });
@@ -408,29 +482,12 @@ suite("Status Provider Test Suite", () => {
       await fs.writeFile(configPath, '[kanban.jira."test.atlassian.net"]\nenabled = true\n');
       sandbox.stub(configPaths, "getResolvedConfigPath").returns(configPath);
 
-      // Write webhook session so connections are ready
-      const operatorDir = path.join(tempDir, "operator");
-      await fs.mkdir(operatorDir, { recursive: true });
-      await fs.writeFile(
-        path.join(operatorDir, "vscode-session.json"),
-        JSON.stringify({
-          wrapper: "vscode",
-          port: 7009,
-          pid: 12345,
-          version: "0.1.26",
-          startedAt: "2024-01-01T00:00:00Z",
-          workspace: "/fake/workspace",
-        }),
-      );
-
       const provider = new StatusTreeProvider(mockContext);
+      provider.setWebhookServer({ isRunning: () => true, getPort: () => 7009 });
       await provider.setTicketsDir(tempDir);
 
       const labels = getSectionLabels(provider.getChildren());
-      assert.ok(
-        labels.includes("Issue Types"),
-        "Should include Issue Types when kanban configured",
-      );
+      assert.ok(labels.includes("Workflows"), "Should include Issue Types when kanban configured");
       assert.ok(
         !labels.includes("Managed Projects"),
         "Should not include Managed Projects when git not configured",
@@ -447,22 +504,8 @@ suite("Status Provider Test Suite", () => {
       await fs.writeFile(configPath, '[git]\nprovider = "github"\n');
       sandbox.stub(configPaths, "getResolvedConfigPath").returns(configPath);
 
-      // Write webhook session so connections are ready
-      const operatorDir = path.join(tempDir, "operator");
-      await fs.mkdir(operatorDir, { recursive: true });
-      await fs.writeFile(
-        path.join(operatorDir, "vscode-session.json"),
-        JSON.stringify({
-          wrapper: "vscode",
-          port: 7009,
-          pid: 12345,
-          version: "0.1.26",
-          startedAt: "2024-01-01T00:00:00Z",
-          workspace: "/fake/workspace",
-        }),
-      );
-
       const provider = new StatusTreeProvider(mockContext);
+      provider.setWebhookServer({ isRunning: () => true, getPort: () => 7009 });
       await provider.setTicketsDir(tempDir);
 
       const labels = getSectionLabels(provider.getChildren());
@@ -471,7 +514,7 @@ suite("Status Provider Test Suite", () => {
         "Should include Managed Projects when git configured",
       );
       assert.ok(
-        labels.includes("Issue Types"),
+        labels.includes("Workflows"),
         "Issue Types stays visible with no kanban config: the built-in board keeps Kanban green",
       );
     });
@@ -489,22 +532,8 @@ suite("Status Provider Test Suite", () => {
       );
       sandbox.stub(configPaths, "getResolvedConfigPath").returns(configPath);
 
-      // Write webhook session so connections are ready
-      const operatorDir = path.join(tempDir, "operator");
-      await fs.mkdir(operatorDir, { recursive: true });
-      await fs.writeFile(
-        path.join(operatorDir, "vscode-session.json"),
-        JSON.stringify({
-          wrapper: "vscode",
-          port: 7009,
-          pid: 12345,
-          version: "0.1.26",
-          startedAt: "2024-01-01T00:00:00Z",
-          workspace: "/fake/workspace",
-        }),
-      );
-
       const provider = new StatusTreeProvider(mockContext);
+      provider.setWebhookServer({ isRunning: () => true, getPort: () => 7009 });
       await provider.setTicketsDir(tempDir);
 
       const labels = getSectionLabels(provider.getChildren());
@@ -515,11 +544,9 @@ suite("Status Provider Test Suite", () => {
         "LLM Tools",
         "Model Servers",
         "Git",
-        "Issue Types",
+        "Workflows",
         "Delegators",
         "Managed Projects",
-        "Workflows",
-        "Remote Targets",
         "License",
       ]);
     });
@@ -543,7 +570,7 @@ suite("Status Provider Test Suite", () => {
       const labels = getSectionLabels(provider.getChildren());
       assert.deepStrictEqual(
         labels,
-        ["Configuration", "Connections", "Workflows", "Remote Targets", "License"],
+        ["Configuration", "Connections", "License"],
         "Should only show tier 0+1 plus the prerequisite-free sections when connections not ready",
       );
     });

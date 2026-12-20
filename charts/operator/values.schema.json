@@ -46,23 +46,6 @@
     "publicUrl": {
       "type": "string"
     },
-    "bootstrap": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "existingSecret",
-        "passwordKey"
-      ],
-      "properties": {
-        "existingSecret": {
-          "type": "string"
-        },
-        "passwordKey": {
-          "type": "string",
-          "minLength": 1
-        }
-      }
-    },
     "serviceAccount": {
       "type": "object",
       "additionalProperties": false,

@@ -100,6 +100,20 @@ jobs:
         env:
           KUBECONFIG_DATA: ${{ secrets.KUBECONFIG }}
 
+      - name: Preserve Helmfile overrides except retired bootstrap
+        shell: bash
+        run: |
+          set -eo pipefail
+          umask 077
+          helm get values operator -n operator -o json | node -e '
+            const values = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+            if (!values || typeof values !== "object" || Array.isArray(values)) {
+              throw new Error("Expected Helm release overrides");
+            }
+            delete values.bootstrap;
+            process.stdout.write(JSON.stringify(values));
+          ' > "$RUNNER_TEMP/operator-values.json"
+
       # Charts up to 0.2.14 labelled the immutable volumeClaimTemplates; the upgraded StatefulSet adopts the orphaned pod and PVC.
       - name: Adopt legacy StatefulSet
         run: |
@@ -113,7 +127,7 @@ jobs:
       - name: Helm upgrade
         run: |
           helm upgrade operator ./charts/operator -n operator \
-            --reset-then-reuse-values \
+            --reset-values -f "$RUNNER_TEMP/operator-values.json" \
             --force-conflicts \
             --set image.repository="$REGISTRY_IMAGE" \
             --set image.tag="${{ needs.build.outputs.tag }}@${{ needs.build.outputs.digest }}" \
@@ -121,6 +135,6 @@ jobs:
         env:
           REGISTRY_IMAGE: ${{ vars.REGISTRY_IMAGE }}
 
-      - name: Drop credentials
+      - name: Drop credentials and release values
         if: always()
-        run: rm -f "$RUNNER_TEMP/kubeconfig"
+        run: rm -f "$RUNNER_TEMP/kubeconfig" "$RUNNER_TEMP/operator-values.json"

@@ -100,41 +100,16 @@ jobs:
         env:
           KUBECONFIG_DATA: ${{ secrets.KUBECONFIG }}
 
-      - name: Preserve Helmfile overrides except retired bootstrap
-        shell: bash
-        run: |
-          set -eo pipefail
-          umask 077
-          helm get values operator -n operator -o json | node -e '
-            const values = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
-            if (!values || typeof values !== "object" || Array.isArray(values)) {
-              throw new Error("Expected Helm release overrides");
-            }
-            delete values.bootstrap;
-            process.stdout.write(JSON.stringify(values));
-          ' > "$RUNNER_TEMP/operator-values.json"
-
-      # Charts up to 0.2.14 labelled the immutable volumeClaimTemplates; the upgraded StatefulSet adopts the orphaned pod and PVC.
-      - name: Adopt legacy StatefulSet
-        run: |
-          legacy=$(kubectl -n operator get statefulset operator \
-            -o jsonpath='{.spec.volumeClaimTemplates[*].metadata.labels.helm\.sh/chart}')
-          if [ -n "$legacy" ]; then
-            kubectl -n operator delete statefulset operator --cascade=orphan
-          fi
-
-      # Helmfile owns the values: keep them, take this ref's chart and image, and reclaim fields from out-of-band kubectl edits.
       - name: Helm upgrade
         run: |
           helm upgrade operator ./charts/operator -n operator \
-            --reset-values -f "$RUNNER_TEMP/operator-values.json" \
-            --force-conflicts \
-            --set image.repository="$REGISTRY_IMAGE" \
-            --set image.tag="${{ needs.build.outputs.tag }}@${{ needs.build.outputs.digest }}" \
+            --reset-then-reuse-values \
+            --set-string image.repository="$REGISTRY_IMAGE" \
+            --set-string image.tag="${{ needs.build.outputs.tag }}@${{ needs.build.outputs.digest }}" \
             --wait
         env:
           REGISTRY_IMAGE: ${{ vars.REGISTRY_IMAGE }}
 
-      - name: Drop credentials and release values
+      - name: Drop credentials
         if: always()
-        run: rm -f "$RUNNER_TEMP/kubeconfig" "$RUNNER_TEMP/operator-values.json"
+        run: rm -f "$RUNNER_TEMP/kubeconfig"

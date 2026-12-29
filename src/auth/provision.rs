@@ -184,4 +184,99 @@ mod tests {
             .is_err());
         assert_eq!(store.operator_users(0).unwrap().len(), 1);
     }
+
+    #[test]
+    fn test_opaque_subject_is_scoped_to_issuer_across_reopen() {
+        let dir = tempfile::tempdir().unwrap();
+        let subject = "opaque'\u{03a9}/7+=:subject";
+        let store = AuthStore::open(dir.path()).unwrap();
+        let first = store
+            .provision_hosted_admin(&connection(), subject, false)
+            .unwrap();
+        let second = CreateOidcConnection {
+            provider: OidcProvider::Authentik,
+            issuer: "https://other.example/application/o/operator/".into(),
+            ..connection()
+        };
+        let other = store
+            .provision_hosted_admin(&second, subject, true)
+            .unwrap();
+        assert_ne!(first, other);
+        drop(store);
+        let store = AuthStore::open(dir.path()).unwrap();
+        let users = store.operator_users(0).unwrap();
+        assert_eq!(users.len(), 2);
+        assert!(users.iter().all(|user| user.subject == subject));
+        assert_ne!(users[0].connection_id, users[1].connection_id);
+        assert_eq!(
+            store
+                .provision_hosted_admin(&second, subject, true)
+                .unwrap(),
+            other
+        );
+    }
+
+    #[test]
+    fn test_provision_rolls_back_connection_and_audit_on_user_failure() {
+        let store = AuthStore::in_memory().unwrap();
+        store.with_conn(|conn|Ok(conn.execute_batch("CREATE TRIGGER reject_user BEFORE INSERT ON operator_user BEGIN SELECT RAISE(ABORT, 'fixture'); END;")?)).unwrap();
+        assert!(store
+            .provision_hosted_admin(&connection(), "fixture", false)
+            .is_err());
+        assert!(store.oidc_connections().unwrap().is_empty());
+        assert!(store.recent_audit(10).unwrap().is_empty());
+    }
+
+    #[test]
+    fn test_pending_user_approval_and_connection_disablement_recheck_session() {
+        use crate::auth::identity::{PermissionGrant, UpdateOperatorUser};
+        let store = AuthStore::in_memory().unwrap();
+        let admin = store
+            .provision_hosted_admin(&connection(), "admin", false)
+            .unwrap();
+        let provider = store.oidc_connections().unwrap().remove(0);
+        let id = store.provision_oidc_user(&provider, "pending").unwrap();
+        let profile = uuid::Uuid::new_v4();
+        assert!(store.user_authority(&id, profile).unwrap().is_none());
+        let mut update = UpdateOperatorUser {
+            enabled: true,
+            administrator: false,
+            grants: PermissionGrant {
+                profile_id: profile,
+                instance_wide: false,
+                capabilities: vec!["tickets:read".into()],
+                projects: vec!["one".into()],
+            },
+        };
+        store
+            .update_operator_user(&admin, &id, &update, true)
+            .unwrap();
+        let (token, _, _) = store
+            .oidc_session(&id, chrono::Utc::now().timestamp())
+            .unwrap();
+        let resolve = || {
+            store
+                .resolve_user_session(
+                    store.authenticate_session(&token).unwrap().unwrap(),
+                    profile,
+                )
+                .unwrap()
+        };
+        let principal = resolve().unwrap();
+        let authority = principal.authority.as_ref().unwrap();
+        for (project, allowed) in [("one", true), ("two", false)] {
+            assert_eq!(
+                crate::auth::policy::project_allowed(Some(authority), project),
+                allowed
+            );
+        }
+        update.enabled = false;
+        store
+            .update_operator_user(&admin, &id, &update, true)
+            .unwrap();
+        assert!(store.user_authority(&id, profile).unwrap().is_none());
+        assert!(resolve().is_none());
+        store.disable_oidc_connection(&admin, &provider.id).unwrap();
+        assert!(store.user_authority(&admin, profile).unwrap().is_none());
+    }
 }

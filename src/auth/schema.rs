@@ -408,4 +408,18 @@ mod tests {
         let err = migrate(&mut conn).expect_err("a future schema must not be opened");
         assert!(err.to_string().contains("Downgrading is not supported"));
     }
+
+    #[test]
+    fn test_embedded_queries_prepare_against_current_schema() {
+        let conn = migrated();
+        let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/auth/queries");
+        for entry in std::fs::read_dir(directory).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().is_some_and(|ext| ext == "sql") {
+                let sql = std::fs::read_to_string(&path).unwrap();
+                conn.prepare(&sql)
+                    .unwrap_or_else(|error| panic!("{} {error}", path.display()));
+            }
+        }
+    }
 }

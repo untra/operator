@@ -8,6 +8,7 @@ Runner egress isn't restricted (jobs reach the internet through OrbStack's NAT),
 | `deploy-casa` / `build` | `docker` | Forgejo registry and mirrors; `deb.debian.org`, `registry.npmjs.org`, `index.crates.io`, `static.crates.io` at build time |
 | `deploy-casa` / `deploy` | `helmfile` | Forgejo registry, cluster API |
 | `pr` / `arm64` | `docker` | as `build`, plus `webhook.operator.untra.casa` for the license suite |
+| `e2e-auth` / `integration`, `workload` | `docker` | Forgejo, image mirrors, Cargo and npm registries, Ubuntu ports, Casa Operator and IdPs |
 | `e2e-checkout` / `arm64` | `docker` | as `build`, plus `api.stripe.com`, `checkout.stripe.com`, `app`/`api`/`webhook.operator.untra.casa` |
 
 Common shell setup:
@@ -149,3 +150,83 @@ docker buildx prune --filter until=168h --force   # on the docker runner host
 ```
 
 `buildcache` is overwritten by every build; delete it to force a cold build.
+
+## Hosted authentication tests
+
+Run `make test-auth` for the Rust authorization, profile, transport and SQL tests plus synthetic signed Forgejo claims. The Node tests use Node 22+ and install the pinned jose dependency with npm. No live account is needed.
+
+### Forgejo integration dispatch
+
+Run **Actions → e2e-auth → Run workflow** on `main` in `untra-operator/operator`.
+The integration job runs `make test-auth-rust` against the checked-out commit
+in the Dockerfile.local auth-tests stage. The separate workload job runs the
+synthetic tests and verifies its own live Forgejo identity. Both jobs run for
+every selection. Nothing is deployed or pushed.
+
+| providers | Browser tests against the currently deployed Casa server |
+| --- | --- |
+| `keycloak` (default) | Keycloak login, session checks and logout |
+| `both` | Keycloak and Authentik, including the preapproved account lookup |
+| `none` | Skip live browser login and omit password secrets |
+
+Use the existing `REGISTRY_IMAGE` variable, `REGISTRY_USERNAME` and
+`REGISTRY_TOKEN` secrets, and `OPERATOR_E2E_CA_CERT` (Casa root certificate in
+PEM format). The CA is trusted by Node and the dedicated Chromium runner.
+Store the operator-admin test password in the Forgejo Actions secret
+`OPERATOR_E2E_KEYCLOAK_PASSWORD`. For `both`, also configure the secret
+`OPERATOR_E2E_AUTHENTIK_PASSWORD` and variable `OPERATOR_AUTHENTIK_SUBJECT`.
+Keep these credentials restricted to trusted workflows and never dispatch
+credential-bearing checks against unreviewed code. Browser credentials are
+streamed to a temporary in-memory filesystem in the disposable browser runner.
+
+With the common shell setup above, dispatch the default suite using
+
+```sh
+api -X POST "$FORGEJO/api/v1/repos/$REPO/actions/workflows/e2e-auth.yaml/dispatches" -d '{"ref":"main","inputs":{"providers":"keycloak"}}'
+```
+
+### Casa browser tests
+
+Use macOS with trusted Casa HTTPS certificates and connectivity to the cluster.
+Install the browser once with `cd e2e && bun install --frozen-lockfile && node_modules/.bin/playwright install chromium`. Run the following targets from the repository root.
+
+| Target | Prerequisites |
+| --- | --- |
+| `make e2e-keycloak` | Enabled Casa Keycloak connection and the preapproved Operator administrator |
+| `make e2e-authentik` | Keycloak prerequisites plus one enabled Authentik connection, an approved distinct Operator account and `OPERATOR_AUTHENTIK_SUBJECT` |
+| `make e2e-oidc` | Both provider setups |
+
+Each provider uses the client ID `operator`, authorization code with S256 PKCE,
+and the exact callback `https://operator.kube.untra.casa/api/v1/auth/oidc/callback`.
+The provider must return auth_time for max_age=0. Store each password as a
+generic password in macOS Keychain under account `operator-admin` with service
+`keycloak.kube.untra.casa` or `authentik.kube.untra.casa`. Neither account
+needs IdP administration rights.
+
+The Keycloak test verifies the pinned connection, subject and Operator admin
+IDs in `e2e/oidc/login.spec.ts`. For Authentik, set `OPERATOR_AUTHENTIK_SUBJECT`
+to the exact hashed sub from the claims preview. The test uses a separate
+Keycloak administrator session to look up the enabled account by connection,
+issuer and subject, logs out, then checks the Authentik session against that
+Operator user ID. The Authentik directory UUID is unrelated to this lookup.
+
+The live suite creates and ends browser sessions. It never provisions accounts
+or changes grants. Run only with the dedicated config and reporter. Debugging,
+saved authentication state, screenshots, retries and traces are disabled.
+Failures report the stage only. Check the enabled provider list first, then
+the account mapping, Keychain service and certificate trust. If interrupted
+during login, review active sessions and end the test session.
+
+### Forgejo workload identity
+
+Dispatch `oidc.yaml` manually on main in `untra-operator/operator` with a
+Docker-labelled runner providing Node 22+, npm and trusted Casa HTTPS.
+Only the verification job requests OIDC. It checks the signed job token
+against Casa discovery and keys, the Operator HTTPS audience, expiry,
+repository, subject, workflow, event and branch. The token stays in memory.
+This checks job identity independently of Operator access. No human login
+secret or workload role in Operator is required.
+
+If verification fails, check runner OIDC support, Casa discovery and workflow
+identity against `.forgejo/oidc/verify.mjs`. Keep token values and request
+headers out of diagnostics.

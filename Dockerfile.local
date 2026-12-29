@@ -26,6 +26,11 @@ COPY ui/ ./ui/
 RUN cd ui && bun install --frozen-lockfile && bun run build
 
 # rusqlite is features = ["bundled"], so a C toolchain is required.
+FROM ${BASE_REGISTRY}rust:1.98 AS auth-tests
+WORKDIR /src
+COPY . .
+CMD ["make", "test-auth-rust"]
+
 FROM ${BASE_REGISTRY}rust:1.98 AS build
 
 WORKDIR /src

@@ -105,11 +105,26 @@ test: test-rust test-ts test-shell
 test-shell:
 	bash scripts/ci/test-signing.sh
 
+.PHONY: test-auth test-auth-rust test-workload-oidc e2e-keycloak e2e-authentik e2e-oidc
+test-auth: test-workload-oidc test-auth-rust
+
+test-auth-rust:
+	cargo test --locked --all-features --lib -- auth:: profiles:: rest::routes::identity mcp::transport
+	cargo test --locked --all-features --test auth_sql
+
+test-workload-oidc:
+	cd .forgejo/oidc && npm ci --ignore-scripts --no-audit --no-fund && node --test verify.test.mjs
+
+e2e-keycloak e2e-authentik:
+	cd e2e && node_modules/.bin/playwright test --config=playwright.oidc.config.ts --project=$(@:e2e-%=%)
+
+e2e-oidc: e2e-keycloak e2e-authentik
+
 test-rust:
 	cargo test --workspace --locked --all-features
 
 # Display-bound suites (vscode-extension, storybook) stay on their own targets.
-test-ts:
+test-ts: test-workload-oidc
 	bun install --frozen-lockfile
 	cd webcomponents && bun install --frozen-lockfile && bun run test
 	cd coder-module && bun test

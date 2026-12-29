@@ -844,4 +844,25 @@ mod tests {
         assert_eq!(stored_auth_path(&registry), server_auth);
         assert_eq!(config.server_auth_path, Some(server_auth));
     }
+
+    #[test]
+    fn test_profile_registry_preserves_bound_paths() {
+        let temp = tempfile::tempdir().unwrap();
+        let registry = temp.path().join(REGISTRY_FILE);
+        let state = temp.path().join("O'Brien \u{03a9}, (test)");
+        let mut config = workspace_config(&state);
+        config.profile.name = "test_1-name".into();
+        register_in(&mut config, &registry).unwrap();
+        assert_eq!(auth_path_read_only(&registry).unwrap(), Some(state));
+        let name: String = read_registry(&registry)
+            .unwrap()
+            .unwrap()
+            .query_row(
+                "SELECT name FROM profiles WHERE id=?1",
+                [config.profile.id.to_string()],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(name, "test_1-name");
+    }
 }

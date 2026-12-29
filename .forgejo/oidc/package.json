@@ -1,0 +1,6 @@
+{
+  "private": true,
+  "dependencies": {
+    "jose": "6.2.2"
+  }
+}

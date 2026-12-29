@@ -40,3 +40,29 @@ test("require a trusted main branch job and exact resource audience", async () =
     );
   }
 });
+
+test("Casa fallback is the verified public root", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { X509Certificate } = await import("node:crypto");
+  const root = new X509Certificate(readFileSync(new URL("./casa-root.pem", import.meta.url)));
+  assert.ok(root.ca);
+  assert.equal(
+    root.fingerprint256,
+    "AD:25:99:F1:EC:BA:BF:4E:4D:83:78:52:9A:86:E6:66:6C:E4:BD:4D:1A:D9:2D:18:8D:51:A2:36:02:D7:12:34",
+  );
+});
+
+test("workload errors identify the rejected claim without including values", async () => {
+  const { publicKey, privateKey } = await generateKeyPair("RS256");
+  const jwt = await new SignJWT({
+    iss: "https://forgejo.kube.untra.casa/api/actions",
+    aud: "https://operator.kube.untra.casa",
+    repository: "private-value",
+  })
+    .setProtectedHeader({ alg: "RS256" })
+    .setExpirationTime("1m")
+    .sign(privateKey);
+  await assert.rejects(verify(jwt, publicKey), {
+    message: "Unexpected workflow claim: repository",
+  });
+});

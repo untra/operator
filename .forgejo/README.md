@@ -169,10 +169,9 @@ every selection. Nothing is deployed or pushed.
 | `both` | Keycloak and Authentik, including the preapproved account lookup |
 | `none` | Skip live browser login and omit password secrets |
 
-Use the existing `REGISTRY_IMAGE` variable, `REGISTRY_USERNAME` and
-`REGISTRY_TOKEN` secrets, and `OPERATOR_E2E_CA_CERT` (Casa root certificate in
-PEM format). The CA is trusted by Node and the dedicated Chromium runner.
-Store the operator-admin test password in the Forgejo Actions secret
+Use the existing `REGISTRY_IMAGE` variable and the `REGISTRY_USERNAME` and
+`REGISTRY_TOKEN` secrets. Both authentication workflows default to the public
+Casa root in `.forgejo/oidc/casa-root.pem`. A nonempty `OPERATOR_E2E_CA_CERT` overrides that file for Node and the dedicated Chromium runner. If TLS fails, check for a stale override. On CA rotation, verify the new public certificate against an independently trusted root and update the fingerprint test. Store the operator-admin test password in the Forgejo Actions secret
 `OPERATOR_E2E_KEYCLOAK_PASSWORD`. For `both`, also configure the secret
 `OPERATOR_E2E_AUTHENTIK_PASSWORD` and variable `OPERATOR_AUTHENTIK_SUBJECT`.
 Keep these credentials restricted to trusted workflows and never dispatch
@@ -213,7 +212,7 @@ Operator user ID. The Authentik directory UUID is unrelated to this lookup.
 The live suite creates and ends browser sessions. It never provisions accounts
 or changes grants. Run only with the dedicated config and reporter. Debugging,
 saved authentication state, screenshots, retries and traces are disabled.
-Failures report the stage only. Check the enabled provider list first, then
+Failures report the stage and a sanitized reason. Check the enabled provider list first, then
 the account mapping, Keychain service and certificate trust. If interrupted
 during login, review active sessions and end the test session.
 
@@ -227,6 +226,6 @@ repository, subject, workflow, event and branch. The token stays in memory.
 This checks job identity independently of Operator access. No human login
 secret or workload role in Operator is required.
 
-If verification fails, check runner OIDC support, Casa discovery and workflow
+If verification fails, use the reported stage to check runner OIDC support, Casa discovery and workflow
 identity against `.forgejo/oidc/verify.mjs`. Keep token values and request
 headers out of diagnostics.

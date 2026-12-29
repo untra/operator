@@ -133,14 +133,18 @@ test("hosted browser identity", async ({ page, context, browser }, info) => {
   const stage = (description: string) => {
     info.annotations.splice(0, info.annotations.length, { type: "stage", description });
   };
-  stage("check enabled provider");
+  stage("request public provider list");
   const api = context.request;
-  const providers = await api.get(`${auth}/oidc/providers`);
+  const providers = await api.get(`${auth}/oidc/providers`, { maxRedirects: 0, timeout: 10000 });
+  stage(`provider endpoint HTTP ${providers.status()}`);
   expect(providers.status()).toBe(200);
-  const matches = (await providers.json()).filter(
-    (p: { provider: string; id: string }) =>
-      p.provider === provider && (authentik || p.id === keycloakId),
-  );
+  stage("decode provider list");
+  const entries: { provider: string; id: string }[] = await providers.json();
+  const enabled = entries.filter((p) => p.provider === provider);
+  stage(`expected enabled provider, found ${enabled.length}`);
+  expect(enabled.length).toBeGreaterThan(0);
+  const matches = enabled.filter((p) => authentik || p.id === keycloakId);
+  stage(authentik ? "expected one Authentik connection" : "expected pinned Keycloak connection ID");
   expect(matches).toHaveLength(1);
   const id = matches[0].id;
   let expected = admin;

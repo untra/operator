@@ -69,3 +69,7 @@ superpowers/
 
 webcomponents/stories/__screenshots__/
 .mcp.json
+
+# no cert stuff ; we want to be pure pure of heart
+*.pem
+*.key

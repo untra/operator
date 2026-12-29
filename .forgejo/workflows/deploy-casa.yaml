@@ -102,8 +102,11 @@ jobs:
 
       - name: Helm upgrade
         run: |
-          helm upgrade operator ./charts/operator -n operator \
-            --reset-then-reuse-values \
+          set -e
+          saved=$(helm get values operator -n operator -o json)
+          values=$(printf '%s\n' "$saved" | jq -ce '(. // {}) | del(.bootstrap)')
+          printf '%s\n' "$values" | helm upgrade operator ./charts/operator -n operator \
+            --reset-values -f - \
             --set-string image.repository="$REGISTRY_IMAGE" \
             --set-string image.tag="${{ needs.build.outputs.tag }}@${{ needs.build.outputs.digest }}" \
             --wait

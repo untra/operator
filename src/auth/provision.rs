@@ -11,10 +11,9 @@ const HOST_ADMIN: &str = "host administrator";
 
 impl AuthStore {
     pub fn has_hosted_administrator(&self) -> Result<bool> {
-        self.with_conn(|conn| Ok(conn.query_row(
-            "SELECT EXISTS (SELECT 1 FROM operator_user u JOIN oidc_connection c ON u.connection_id = c.id
-             WHERE u.enabled AND u.administrator AND NOT c.disabled)", [], |r| r.get(0),
-        )?))
+        self.with_conn(|conn| {
+            Ok(conn.query_row(include_str!("queries/has_admin.sql"), [], |r| r.get(0))?)
+        })
     }
 
     pub fn provision_hosted_admin(
@@ -31,27 +30,35 @@ impl AuthStore {
         let issuer = request.issuer.trim();
         self.with_conn(|conn| {
             let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            let connection: Option<(String, bool)> = tx.query_row(
-                "SELECT id, client_id = ?2 AND redirect_uri = ?3 AND client_secret_file IS ?4
-                 AND provider = ?5 AND NOT disabled FROM oidc_connection WHERE issuer = ?1",
-                params![issuer, request.client_id, request.redirect_uri, request.client_secret_file,
-                    request.provider.as_str()], |row| Ok((row.get(0)?, row.get(1)?)),
-            ).optional()?;
+            let connection: Option<(String, bool)> = tx
+                .query_row(
+                    include_str!("queries/match_connection.sql"),
+                    params![
+                        issuer,
+                        request.client_id,
+                        request.redirect_uri,
+                        request.client_secret_file,
+                        request.provider.as_str()
+                    ],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .optional()?;
             if !premium {
                 let allowed: bool = tx.query_row(
-                    "SELECT NOT EXISTS (SELECT 1 FROM oidc_connection)
-                     OR (EXISTS (SELECT 1 FROM oidc_connection WHERE issuer = ?1)
-                         AND NOT EXISTS (SELECT 1 FROM operator_user WHERE administrator))
-                     OR EXISTS (SELECT 1 FROM operator_user WHERE issuer = ?1 AND subject = ?2
-                                AND administrator AND enabled)",
+                    include_str!("queries/may_provision.sql"),
                     params![issuer, subject],
                     |row| row.get(0),
                 )?;
-                ensure!(allowed, "Additional hosted administrators or connections require Premium");
+                ensure!(
+                    allowed,
+                    "Additional hosted administrators or connections require Premium"
+                );
             }
             let connection_id = match connection {
                 Some((id, true)) => id,
-                Some((_, false)) => anyhow::bail!("Existing OIDC connection is disabled or has different settings"),
+                Some((_, false)) => {
+                    anyhow::bail!("Existing OIDC connection is disabled or has different settings")
+                }
                 None => {
                     let id = Uuid::new_v4().to_string();
                     insert_connection(&tx, HOST_ADMIN, &id, request)?;
@@ -59,10 +66,14 @@ impl AuthStore {
                 }
             };
             let id: String = tx.query_row(
-                "INSERT INTO operator_user (id, connection_id, issuer, subject, enabled, administrator, created_at)
-                 VALUES (?1, ?2, ?3, ?4, 1, 1, ?5) ON CONFLICT (issuer, subject) DO UPDATE
-                 SET enabled = 1, administrator = 1 WHERE connection_id = excluded.connection_id RETURNING id",
-                params![Uuid::new_v4().to_string(), connection_id, issuer, subject, Utc::now().timestamp()],
+                include_str!("queries/provision_admin.sql"),
+                params![
+                    Uuid::new_v4().to_string(),
+                    connection_id,
+                    issuer,
+                    subject,
+                    Utc::now().timestamp()
+                ],
                 |row| row.get(0),
             )?;
             record_audit(&tx, HOST_ADMIN, AuditAction::UserPermissionsChanged, &id)?;

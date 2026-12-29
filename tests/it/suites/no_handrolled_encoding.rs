@@ -24,7 +24,7 @@ const SOURCE_ROOTS: &[&str] = &["src", "crates/relay/src", "opr8r/src", "zed-ext
 
 /// Files allowed to use bitwise operators, with the reason.
 const EXEMPT: &[(&str, &str)] = &[(
-    "src/auth/store.rs",
+    "src/auth/store/limits.rs",
     "exponential login backoff `1 << n` is arithmetic, not an encoding",
 )];
 

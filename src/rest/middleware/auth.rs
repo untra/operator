@@ -529,11 +529,11 @@ async fn decide(state: ApiState, request: Request, next: Next) -> Result<Respons
         if authority.device_family.is_some() && !principal.scopes.contains(&required) {
             return Err(ApiError::Forbidden("Device did not request this scope".into()).into());
         }
-        crate::auth::policy::authorize(
+        crate::auth::policy::AuthorizationContext {
             authority,
-            method.as_str(),
-            matched.as_deref().unwrap_or(&path),
-        )
+            profile_id: state.config().profile.id,
+        }
+        .authorize(method.as_str(), matched.as_deref().unwrap_or(&path))
         .inspect_err(|_| state.auth.store.limits.record_denial(Denial::Authorization))?;
     } else if !principal.has_scope(required) {
         state.auth.store.limits.record_denial(Denial::Authorization);

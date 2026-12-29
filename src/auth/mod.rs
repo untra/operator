@@ -11,6 +11,7 @@ pub mod callback;
 pub mod egress;
 pub mod local;
 pub mod password;
+mod repository;
 pub mod schema;
 pub mod scope;
 pub mod secret;

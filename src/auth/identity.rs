@@ -10,6 +10,7 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use super::audit::AuditAction;
+use super::repository::{read_grants, read_user, strings, write_grants, GrantOwner};
 use super::scope::Principal;
 use super::secret::{generate_secret, hash_secret};
 use super::store::AuthStore;
@@ -165,117 +166,6 @@ pub fn validate_grants(grants: &PermissionGrant) -> Result<()> {
     Ok(())
 }
 
-fn strings(
-    conn: &rusqlite::Connection,
-    sql: &str,
-    parameters: impl rusqlite::Params,
-) -> Result<Vec<String>> {
-    Ok(conn
-        .prepare(sql)?
-        .query_map(parameters, |r| r.get(0))?
-        .collect::<rusqlite::Result<_>>()?)
-}
-
-fn read_grants(
-    conn: &rusqlite::Connection,
-    id: &str,
-    profile: Uuid,
-    key: bool,
-) -> Result<PermissionGrant> {
-    let profile_id = profile.to_string();
-    if key {
-        Ok(PermissionGrant {
-            profile_id: profile,
-            instance_wide: conn.query_row(
-                "SELECT instance_operations FROM access_key WHERE id = ?1 AND profile_id = ?2",
-                params![id, profile_id],
-                |r| r.get(0),
-            )?,
-            capabilities: strings(
-                conn,
-                "SELECT capability FROM key_capability WHERE key_id = ?1 ORDER BY capability",
-                [id],
-            )?,
-            projects: strings(
-                conn,
-                "SELECT project FROM key_project WHERE key_id = ?1 ORDER BY project",
-                [id],
-            )?,
-        })
-    } else {
-        Ok(PermissionGrant {
-            profile_id: profile,
-            instance_wide: conn.query_row("SELECT instance_operations FROM user_profile WHERE user_id = ?1 AND profile_id = ?2", params![id, profile_id], |r| r.get(0)).optional()?.unwrap_or(false),
-            capabilities: strings(conn, "SELECT capability FROM user_grant WHERE user_id = ?1 AND profile_id = ?2 ORDER BY capability", params![id, profile_id])?,
-            projects: strings(conn, "SELECT project FROM user_project WHERE user_id = ?1 AND profile_id = ?2 ORDER BY project", params![id, profile_id])?,
-        })
-    }
-}
-
-fn write_grants(
-    conn: &rusqlite::Connection,
-    id: &str,
-    grants: &PermissionGrant,
-    key: bool,
-) -> Result<()> {
-    if key {
-        for capability in &grants.capabilities {
-            conn.execute(
-                "INSERT INTO key_capability VALUES (?1, ?2)",
-                params![id, capability],
-            )?;
-        }
-        for project in &grants.projects {
-            conn.execute(
-                "INSERT INTO key_project VALUES (?1, ?2)",
-                params![id, project],
-            )?;
-        }
-    } else {
-        let profile = grants.profile_id.to_string();
-        conn.execute("INSERT INTO user_profile VALUES (?1, ?2, ?3) ON CONFLICT(user_id, profile_id) DO UPDATE SET instance_operations = excluded.instance_operations", params![id, profile, grants.instance_wide])?;
-        conn.execute(
-            "DELETE FROM user_grant WHERE user_id = ?1 AND profile_id = ?2",
-            params![id, profile],
-        )?;
-        conn.execute(
-            "DELETE FROM user_project WHERE user_id = ?1 AND profile_id = ?2",
-            params![id, profile],
-        )?;
-        for capability in &grants.capabilities {
-            conn.execute(
-                "INSERT INTO user_grant VALUES (?1, ?2, ?3)",
-                params![id, profile, capability],
-            )?;
-        }
-        for project in &grants.projects {
-            conn.execute(
-                "INSERT INTO user_project VALUES (?1, ?2, ?3)",
-                params![id, profile, project],
-            )?;
-        }
-    }
-    Ok(())
-}
-
-fn read_user(conn: &rusqlite::Connection, id: &str) -> Result<Option<OperatorUser>> {
-    let user = conn.query_row("SELECT id, connection_id, issuer, subject, enabled, administrator FROM operator_user WHERE id = ?1", [id], |r| Ok(OperatorUser {
-        id: r.get(0)?, connection_id: r.get(1)?, issuer: r.get(2)?, subject: r.get(3)?, enabled: r.get(4)?, administrator: r.get(5)?, grants: Vec::new(),
-    })).optional()?;
-    user.map(|mut user| {
-        for profile in strings(
-            conn,
-            "SELECT profile_id FROM user_profile WHERE user_id = ?1 ORDER BY profile_id",
-            [id],
-        )? {
-            user.grants
-                .push(read_grants(conn, id, Uuid::parse_str(&profile)?, false)?);
-        }
-        Ok(user)
-    })
-    .transpose()
-}
-
 fn authority(
     conn: &rusqlite::Connection,
     user_id: &str,
@@ -292,7 +182,7 @@ fn authority(
     if disabled || !user.enabled {
         return Ok(None);
     }
-    let grants = read_grants(conn, user_id, profile, false)?;
+    let grants = read_grants(conn, user_id, profile, GrantOwner::User)?;
     Ok(Some(UserAuthority {
         device_family: None,
         user,
@@ -329,7 +219,18 @@ pub(super) fn insert_connection(
     let issuer = request.issuer.trim();
     super::oidc::validate_url(issuer)?;
     let provider = request.provider.as_str();
-    tx.execute("INSERT INTO oidc_connection (id, provider, issuer, client_id, client_secret_file, redirect_uri, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)", params![id, provider, issuer, request.client_id, request.client_secret_file, request.redirect_uri, Utc::now().timestamp()])?;
+    tx.execute(
+        include_str!("queries/insert_connection.sql"),
+        params![
+            id,
+            provider,
+            issuer,
+            request.client_id,
+            request.client_secret_file,
+            request.redirect_uri,
+            Utc::now().timestamp()
+        ],
+    )?;
     record_audit(tx, actor, AuditAction::OidcConnectionCreated, id)?;
     Ok(())
 }
@@ -393,7 +294,7 @@ impl AuthStore {
     ) -> Result<String> {
         self.with_conn(|conn| {
             let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-            tx.execute("INSERT INTO operator_user (id, connection_id, issuer, subject, created_at) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT(issuer, subject) DO NOTHING", params![Uuid::new_v4().to_string(), connection.id, connection.issuer, subject, Utc::now().timestamp()])?;
+            tx.execute(include_str!("queries/provision_user.sql"), params![Uuid::new_v4().to_string(), connection.id, connection.issuer, subject, Utc::now().timestamp()])?;
             let id = tx.query_row("SELECT id FROM operator_user WHERE issuer = ?1 AND subject = ?2 AND connection_id = ?3", params![connection.issuer, subject, connection.id], |r| r.get(0))?;
             tx.commit()?;
             Ok(id)
@@ -424,7 +325,7 @@ impl AuthStore {
         self.with_conn(|conn| {
             let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
             let current = read_user(&tx, id)?.ok_or_else(|| anyhow::anyhow!("unknown user"))?;
-            let old = read_grants(&tx, id, update.grants.profile_id, false)?;
+            let old = read_grants(&tx, id, update.grants.profile_id, GrantOwner::User)?;
             let expands = (!current.enabled && update.enabled)
                 || (!current.administrator && update.administrator)
                 || (!old.instance_wide && update.grants.instance_wide)
@@ -443,7 +344,7 @@ impl AuthStore {
                 "UPDATE operator_user SET enabled = ?1, administrator = ?2 WHERE id = ?3",
                 params![update.enabled, update.administrator, id],
             )?;
-            write_grants(&tx, id, &update.grants, false)?;
+            write_grants(&tx, id, &update.grants, GrantOwner::User)?;
             record_audit(&tx, actor, AuditAction::UserPermissionsChanged, id)?;
             tx.commit()?;
             Ok(())
@@ -481,7 +382,18 @@ impl AuthStore {
         self.with_conn(|conn| {
             let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
             authority(&tx, user_id, Uuid::nil())?.ok_or(AccountApprovalRequired)?;
-            tx.execute("INSERT INTO session (id, token_hash, csrf_hash, created_at, expires_at, user_id, authenticated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)", params![Uuid::new_v4().to_string(), hash_secret(&token), hash_secret(&csrf), now.to_rfc3339(), expires.to_rfc3339(), user_id, authenticated_at])?;
+            tx.execute(
+                include_str!("queries/create_session.sql"),
+                params![
+                    Uuid::new_v4().to_string(),
+                    hash_secret(&token),
+                    hash_secret(&csrf),
+                    now.to_rfc3339(),
+                    expires.to_rfc3339(),
+                    user_id,
+                    authenticated_at
+                ],
+            )?;
             record_audit(&tx, user_id, AuditAction::OidcLogin, user_id)?;
             tx.commit()?;
             Ok(())
@@ -546,17 +458,57 @@ impl AuthStore {
         .to_string();
         self.with_conn(|conn| {
             let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-            let owner = authority(&tx, &user.user.id, request.grants.profile_id)?.context("account or connection disabled")?;
-            tx.execute("INSERT INTO key_issuance (user_id, window_start, issued) VALUES (?1, ?2, 0) ON CONFLICT(user_id) DO UPDATE SET window_start = excluded.window_start, issued = 0 WHERE key_issuance.window_start <= ?2 - ?3", params![owner.user.id, now.timestamp(), ISSUANCE_WINDOW_SECONDS])?;
-            if tx.execute("UPDATE key_issuance SET issued = issued + 1 WHERE user_id = ?1 AND issued < ?2", params![owner.user.id, MAX_ISSUED_PER_WINDOW])? != 1 { return Err(IssuanceLimited.into()); }
-            ensure!(request.grants.is_subset_of(&owner.grants), "grant exceeds owner permissions");
-            if let Some(old) = replaces {
-                let grants = read_grants(&tx, old, request.grants.profile_id, true)?;
-                ensure!(request.grants.is_subset_of(&grants), "rotation cannot expand permissions");
-                ensure!(tx.execute("UPDATE access_key SET revoked_at = ?1 WHERE id = ?2 AND user_id = ?3 AND profile_id = ?4 AND revoked_at IS NULL AND julianday(expires_at) > julianday(?1)", params![now.to_rfc3339(), old, owner.user.id, request.grants.profile_id.to_string()])? == 1, "key is not active");
+            let owner = authority(&tx, &user.user.id, request.grants.profile_id)?
+                .context("account or connection disabled")?;
+            tx.execute(
+                include_str!("queries/reset_issuance.sql"),
+                params![owner.user.id, now.timestamp(), ISSUANCE_WINDOW_SECONDS],
+            )?;
+            if tx.execute(
+                "UPDATE key_issuance SET issued = issued + 1 WHERE user_id = ?1 AND issued < ?2",
+                params![owner.user.id, MAX_ISSUED_PER_WINDOW],
+            )? != 1
+            {
+                return Err(IssuanceLimited.into());
             }
-            tx.execute("INSERT INTO access_key (id, name, key_hash, scopes, created_at, expires_at, user_id, profile_id, instance_operations, replaces_id) VALUES (?1, ?2, ?3, '', ?4, ?5, ?6, ?7, ?8, ?9)", params![id, request.name.trim(), hash_secret(&secret), now.to_rfc3339(), expires.to_rfc3339(), owner.user.id, request.grants.profile_id.to_string(), request.grants.instance_wide, replaces])?;
-            write_grants(&tx, &id, &request.grants, true)?;
+            ensure!(
+                request.grants.is_subset_of(&owner.grants),
+                "grant exceeds owner permissions"
+            );
+            if let Some(old) = replaces {
+                let grants = read_grants(&tx, old, request.grants.profile_id, GrantOwner::Key)?;
+                ensure!(
+                    request.grants.is_subset_of(&grants),
+                    "rotation cannot expand permissions"
+                );
+                ensure!(
+                    tx.execute(
+                        include_str!("queries/rotate_key.sql"),
+                        params![
+                            now.to_rfc3339(),
+                            old,
+                            owner.user.id,
+                            request.grants.profile_id.to_string()
+                        ]
+                    )? == 1,
+                    "key is not active"
+                );
+            }
+            tx.execute(
+                include_str!("queries/insert_key.sql"),
+                params![
+                    id,
+                    request.name.trim(),
+                    hash_secret(&secret),
+                    now.to_rfc3339(),
+                    expires.to_rfc3339(),
+                    owner.user.id,
+                    request.grants.profile_id.to_string(),
+                    request.grants.instance_wide,
+                    replaces
+                ],
+            )?;
+            write_grants(&tx, &id, &request.grants, GrantOwner::Key)?;
             record_audit(&tx, &owner.user.id, action, &audit_detail)?;
             tx.commit()?;
             Ok(())
@@ -586,30 +538,46 @@ impl AuthStore {
     pub fn device_authority(&self, family: &str, profile: Uuid) -> Result<Option<UserAuthority>> {
         self.with_conn(|conn| {
             let tx = conn.transaction()?;
-            let user: Option<String> = tx.query_row(
-                "SELECT user_id FROM refresh_family WHERE id=?1 AND user_id IS NOT NULL AND profile_id=?2 AND revoked_at IS NULL AND absolute_expires_at>?3",
-                params![family, profile.to_string(), Utc::now().to_rfc3339()], |row| row.get(0),
-            ).optional()?;
+            let user: Option<String> = tx
+                .query_row(
+                    include_str!("queries/device_owner.sql"),
+                    params![family, profile.to_string(), Utc::now().to_rfc3339()],
+                    |row| row.get(0),
+                )
+                .optional()?;
             let Some(user) = user else { return Ok(None) };
-            Ok(authority(&tx, &user, profile)?.filter(|a| a.user.administrator || !a.grants.capabilities.is_empty()).map(|mut a| {
-                a.device_family = Some(family.to_owned());
-                a
-            }))
+            Ok(authority(&tx, &user, profile)?
+                .filter(|a| a.user.administrator || !a.grants.capabilities.is_empty())
+                .map(|mut a| {
+                    a.device_family = Some(family.to_owned());
+                    a
+                }))
         })
     }
 
     pub fn key_authority(&self, id: &str) -> Result<Option<(UserAuthority, DateTime<Utc>)>> {
         let result = self.with_conn(|conn| {
             let tx = conn.transaction()?;
-            let row: Option<(String, String, String)> = tx.query_row("SELECT user_id, profile_id, expires_at FROM access_key WHERE id = ?1 AND user_id IS NOT NULL AND profile_id IS NOT NULL AND revoked_at IS NULL", [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).optional()?;
-            let Some((owner, profile, expiry)) = row else { return Ok(None) };
+            let row: Option<(String, String, String)> = tx
+                .query_row(include_str!("queries/active_key.sql"), [id], |r| {
+                    Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+                })
+                .optional()?;
+            let Some((owner, profile, expiry)) = row else {
+                return Ok(None);
+            };
             let expires = DateTime::parse_from_rfc3339(&expiry)?.with_timezone(&Utc);
-            if expires <= Utc::now() { return Ok(None); }
-            let Some(mut auth) = authority(&tx, &owner, Uuid::parse_str(&profile)?)? else { return Ok(None) };
-            let grants = read_grants(&tx, id, auth.grants.profile_id, true)?;
-            auth.grants.instance_wide &= grants.instance_wide;
-            auth.grants.capabilities.retain(|c| grants.capabilities.contains(c));
-            auth.grants.projects.retain(|p| grants.projects.contains(p));
+            if expires <= Utc::now() {
+                return Ok(None);
+            }
+            let Some(mut auth) = authority(&tx, &owner, Uuid::parse_str(&profile)?)? else {
+                return Ok(None);
+            };
+            let grants = read_grants(&tx, id, auth.grants.profile_id, GrantOwner::Key)?;
+            let Some(effective) = super::policy::delegated_grants(auth.grants, &grants) else {
+                return Ok(None);
+            };
+            auth.grants = effective;
             auth.key_id = Some(id.to_string());
             Ok(Some((auth, expires)))
         })?;
@@ -706,12 +674,46 @@ impl AuthStore {
 
     pub fn user_keys(&self, owner: &str, profile: Uuid, offset: u32) -> Result<Vec<UserKey>> {
         self.with_conn(|conn| {
-            let mut stmt = conn.prepare("SELECT id, name, created_at, expires_at, last_used_at, revoked_at, replaces_id FROM access_key WHERE user_id = ?1 AND profile_id = ?2 ORDER BY created_at DESC, id LIMIT ?3 OFFSET ?4")?;
-            let rows = stmt.query_map(params![owner, profile.to_string(), KEY_PAGE_SIZE, offset], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?, r.get::<_, Option<String>>(4)?, r.get::<_, Option<String>>(5)?, r.get::<_, Option<String>>(6)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
-            rows.into_iter().map(|(id, name, created, expires, used, revoked, replaces_id)| {
-                let parse = |s: &str| -> Result<DateTime<Utc>> { Ok(DateTime::parse_from_rfc3339(s)?.with_timezone(&Utc)) };
-                Ok(UserKey { display_prefix: format!("{KEY_PREFIX}_{id}_\u{2026}"), owner_id: owner.to_string(), profile_id: profile, grants: read_grants(conn, &id, profile, true)?, replaces_id, summary: AccessKeySummary { id, name, scopes: Vec::new(), created_at: parse(&created)?, expires_at: parse(&expires)?, last_used_at: used.as_deref().map(parse).transpose()?, revoked_at: revoked.as_deref().map(parse).transpose()? } })
-            }).collect()
+            let mut stmt = conn.prepare(include_str!("queries/list_keys.sql"))?;
+            let rows = stmt
+                .query_map(
+                    params![owner, profile.to_string(), KEY_PAGE_SIZE, offset],
+                    |r| {
+                        Ok((
+                            r.get::<_, String>(0)?,
+                            r.get::<_, String>(1)?,
+                            r.get::<_, String>(2)?,
+                            r.get::<_, String>(3)?,
+                            r.get::<_, Option<String>>(4)?,
+                            r.get::<_, Option<String>>(5)?,
+                            r.get::<_, Option<String>>(6)?,
+                        ))
+                    },
+                )?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            rows.into_iter()
+                .map(|(id, name, created, expires, used, revoked, replaces_id)| {
+                    let parse = |s: &str| -> Result<DateTime<Utc>> {
+                        Ok(DateTime::parse_from_rfc3339(s)?.with_timezone(&Utc))
+                    };
+                    Ok(UserKey {
+                        display_prefix: format!("{KEY_PREFIX}_{id}_\u{2026}"),
+                        owner_id: owner.to_string(),
+                        profile_id: profile,
+                        grants: read_grants(conn, &id, profile, GrantOwner::Key)?,
+                        replaces_id,
+                        summary: AccessKeySummary {
+                            id,
+                            name,
+                            scopes: Vec::new(),
+                            created_at: parse(&created)?,
+                            expires_at: parse(&expires)?,
+                            last_used_at: used.as_deref().map(parse).transpose()?,
+                            revoked_at: revoked.as_deref().map(parse).transpose()?,
+                        },
+                    })
+                })
+                .collect()
         })
     }
 }
@@ -979,7 +981,18 @@ pub(crate) mod tests {
         }
         authority.grants.capabilities.push("profiles:read".into());
         authority.grants.instance_wide = true;
-        assert!(super::super::policy::authorize(&authority, "GET", "/api/v1/profiles").is_ok());
+        let context = crate::auth::policy::AuthorizationContext {
+            profile_id: authority.grants.profile_id,
+            authority: &authority,
+        };
+        assert!(context.authorize("GET", "/api/v1/profiles").is_ok());
+        assert!(crate::auth::policy::AuthorizationContext {
+            profile_id: Uuid::new_v4(),
+            ..context
+        }
+        .authorize("GET", "/api/v1/profiles")
+        .is_err());
+
         assert!(super::super::policy::authorize(&authority, "POST", "/api/v1/profiles").is_err());
     }
 

@@ -799,6 +799,22 @@ pub fn browser_identity_route(path: &str) -> bool {
         || path.starts_with("/api/v1/auth/oidc/connections")
 }
 
+pub(crate) struct AuthorizationContext<'a> {
+    pub authority: &'a UserAuthority,
+    pub profile_id: uuid::Uuid,
+}
+
+impl AuthorizationContext<'_> {
+    pub fn authorize(&self, method: &str, path: &str) -> Result<(), ApiError> {
+        if self.authority.grants.profile_id != self.profile_id {
+            return Err(ApiError::Forbidden(
+                "Credential does not permit this profile".into(),
+            ));
+        }
+        authorize(self.authority, method, path)
+    }
+}
+
 pub fn authorize(authority: &UserAuthority, method: &str, path: &str) -> Result<(), ApiError> {
     let denied = || ApiError::Forbidden("This credential does not permit the operation".into());
     if path.starts_with("/api/v1/auth/") {
@@ -884,6 +900,19 @@ pub fn tool_allowed(authority: Option<&UserAuthority>, name: &str) -> bool {
     })
 }
 
+pub(super) fn delegated_grants(
+    mut owner: super::identity::PermissionGrant,
+    key: &super::identity::PermissionGrant,
+) -> Option<super::identity::PermissionGrant> {
+    if owner.profile_id != key.profile_id {
+        return None;
+    }
+    owner.instance_wide &= key.instance_wide;
+    owner.capabilities.retain(|c| key.capabilities.contains(c));
+    owner.projects.retain(|p| key.projects.contains(p));
+    Some(owner)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -906,5 +935,28 @@ mod tests {
                 rule.path
             );
         }
+    }
+
+    #[test]
+    fn test_delegation_intersects_only_matching_profiles() {
+        use crate::auth::identity::PermissionGrant;
+        let owner = PermissionGrant {
+            profile_id: uuid::Uuid::new_v4(),
+            instance_wide: true,
+            capabilities: vec!["tickets:read".into(), "tickets:update".into()],
+            projects: vec!["one".into(), "two".into()],
+        };
+        let mut key = PermissionGrant {
+            profile_id: owner.profile_id,
+            instance_wide: false,
+            capabilities: vec!["tickets:read".into(), "other".into()],
+            projects: vec!["two".into(), "three".into()],
+        };
+        let result = delegated_grants(owner.clone(), &key).unwrap();
+        assert!(!result.instance_wide);
+        assert_eq!(result.capabilities, ["tickets:read"]);
+        assert_eq!(result.projects, ["two"]);
+        key.profile_id = uuid::Uuid::new_v4();
+        assert!(delegated_grants(owner, &key).is_none());
     }
 }

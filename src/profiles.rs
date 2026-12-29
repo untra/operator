@@ -67,7 +67,7 @@ fn open_registry(path: &Path) -> Result<Connection> {
     std::fs::create_dir_all(path.parent().context("Registry needs a parent directory")?)?;
     let connection = Connection::open(path)?;
     connection.busy_timeout(std::time::Duration::from_secs(5))?;
-    connection.execute_batch("CREATE TABLE IF NOT EXISTS profiles (id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, config_path TEXT NOT NULL UNIQUE); CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);")?;
+    connection.execute_batch(include_str!("profile_registry.sql"))?;
     Ok(connection)
 }
 

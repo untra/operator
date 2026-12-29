@@ -10,7 +10,7 @@ For trust boundaries and residual risks, see [Security](/security/).
 
 ## Operator identities
 
-Local mode uses the OS account for the IDE and an optional password for browser access. Hosted Premium uses Keycloak or Authentik for interactive access. Users are identified by the immutable `(issuer, subject)` pair. The first sign-in creates a pending account with no permissions; an administrator must approve it and assign profile capabilities and projects.
+Local mode uses the OS account for the IDE and an optional password for browser access. Hosted mode uses Keycloak or Authentik for interactive access. Users are identified by the immutable `(issuer, subject)` pair. The first sign-in creates a pending account with no permissions; an administrator must approve it and assign profile capabilities and projects.
 
 API keys belong to an approved OIDC user and exactly one profile. Only a browser session authenticated with OIDC within five minutes may create or rotate them. Local passwords, device tokens, callback tokens, and API keys cannot issue API keys. Identity management also requires a browser session. Cookie mutations require an allowed origin and the session CSRF header.
 
@@ -36,7 +36,7 @@ A hosted IDE device grant carries its approving user, profile, and requested sco
 
 ## Provision a hosted server
 
-Set `deployment_mode = "hosted"` and `public_url` to the external HTTPS origin in `[rest_api]`, including when the server listens on loopback behind a proxy. Install the Premium license issued for this profile in its state directory as `license.key`. The host administrator provisions the first account before starting the listener.
+Set `deployment_mode = "hosted"` and `public_url` to the external HTTPS origin in `[rest_api]`, including when the server listens on loopback behind a proxy. Provision the first OIDC administrator before starting the listener. Hosted startup, sign-in, and IDE device authentication work without a license. On a fresh installation, the command below creates the first connection and administrator. You can repeat it with the same connection settings and enabled administrator. Additional connections, enabling more users, and expanding permissions require Premium. License expiry leaves existing OIDC access in place.
 
 Create a connection definition using the immutable issuer and the redirect URI registered with your IdP. A confidential client can set `client_secret_file` to the path of its mounted client secret.
 

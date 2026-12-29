@@ -131,12 +131,6 @@ impl AuthContext {
             mode == config.rest_api.deployment_mode,
             "Restart Operator to change deployment mode"
         );
-        if mode == crate::config::DeploymentMode::Hosted {
-            crate::licensing::require_premium(
-                config,
-                crate::licensing::PremiumFeature::HostedServer,
-            )?;
-        }
         Ok(())
     }
 

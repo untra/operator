@@ -492,7 +492,7 @@ REST API server configuration.
 
 | Property | Type | Required | Description |
 | --- | --- | --- | --- |
-| `deployment_mode` | → `DeploymentMode` | No | Local runs for one OS user. Hosted requires Premium and provisioned OIDC. |
+| `deployment_mode` | → `DeploymentMode` | No | Local runs for one OS user. Hosted requires an HTTPS origin and a provisioned OIDC administrator. |
 | `enabled` | `boolean` | No | Whether the REST API is enabled |
 | `host` | `string` | No | Address the REST API binds to. Defaults to `127.0.0.1` (local only) so the server is not reachable from other hosts. Set to `0.0.0.0` to expose it on all interfaces. |
 | `port` | `integer` | No | Port for the REST API server |

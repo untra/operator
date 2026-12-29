@@ -401,7 +401,7 @@ pub enum DeploymentMode {
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, TS)]
 #[ts(export)]
 pub struct RestApiConfig {
-    /// Local runs for one OS user. Hosted requires Premium and provisioned OIDC.
+    /// Local runs for one OS user. Hosted requires an HTTPS origin and a provisioned OIDC administrator.
     #[serde(default)]
     pub deployment_mode: DeploymentMode,
     /// Whether the REST API is enabled

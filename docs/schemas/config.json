@@ -1541,7 +1541,7 @@
       "type": "object",
       "properties": {
         "deployment_mode": {
-          "description": "Local runs for one OS user. Hosted requires Premium and provisioned OIDC.",
+          "description": "Local runs for one OS user. Hosted requires an HTTPS origin and a provisioned OIDC administrator.",
           "$ref": "#/$defs/DeploymentMode",
           "default": "local"
         },

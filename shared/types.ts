@@ -601,7 +601,7 @@ export type DeploymentMode = "local" | "hosted";
 
 export type RestApiConfig = { 
 /**
- * Local runs for one OS user. Hosted requires Premium and provisioned OIDC.
+ * Local runs for one OS user. Hosted requires an HTTPS origin and a provisioned OIDC administrator.
  */
 deployment_mode: DeploymentMode, 
 /**

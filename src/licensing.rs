@@ -22,7 +22,6 @@ static LICENSE_UPDATE: Mutex<()> = Mutex::new(());
 #[ts(export)]
 #[serde(rename_all = "snake_case")]
 pub enum PremiumFeature {
-    HostedServer,
     RemoteTargets,
     Campaigns,
     OidcConnections,
@@ -32,7 +31,6 @@ pub enum PremiumFeature {
 impl std::fmt::Display for PremiumFeature {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::HostedServer => f.write_str("hosted_server"),
             Self::RemoteTargets => f.write_str("remote_targets"),
             Self::Campaigns => f.write_str("campaigns"),
             Self::OidcConnections => f.write_str("oidc_connections"),

@@ -1129,7 +1129,9 @@ async fn cmd_auth(config: &Config, action: AuthAction) -> Result<()> {
                 "Set rest_api.deployment_mode to hosted before provisioning"
             );
             config.rest_api.validate_deployment()?;
-            licensing::require_premium(config, licensing::PremiumFeature::OidcConnections)?;
+            let premium =
+                licensing::require_premium(config, licensing::PremiumFeature::OidcConnections)
+                    .is_ok();
             let request: auth::identity::CreateOidcConnection =
                 serde_json::from_reader(std::fs::File::open(connection)?)?;
             let origin = config
@@ -1142,7 +1144,7 @@ async fn cmd_auth(config: &Config, action: AuthAction) -> Result<()> {
                 "Redirect URI must be {expected}"
             );
             let store = AuthStore::open(&config.auth_state_path())?;
-            let id = store.provision_hosted_admin(&request, &subject)?;
+            let id = store.provision_hosted_admin(&request, &subject, premium)?;
             println!("Provisioned hosted OIDC administrator {id}.");
             Ok(())
         }

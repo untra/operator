@@ -745,13 +745,6 @@ pub async fn token(
     }
 
     let hosted = state.auth.deployment_mode == crate::config::DeploymentMode::Hosted;
-    if hosted {
-        crate::licensing::require_premium(
-            &state.config(),
-            crate::licensing::PremiumFeature::HostedServer,
-        )
-        .map_err(ApiError::from)?;
-    }
     let (scopes, refresh_token, endpoint_id, device_family) = match req {
         TokenRequest::DeviceCode {
             device_code: code,
@@ -1829,7 +1822,6 @@ mod tests {
         config.paths.state = dir.path().to_string_lossy().into_owned();
         config.rest_api.deployment_mode = crate::config::DeploymentMode::Hosted;
         config.profile.id = uuid::Uuid::new_v4();
-        crate::licensing::tests::install_test_license(&config);
         let state = ApiState::in_memory(config);
         let principal = crate::auth::identity::tests::device_admin(&state);
         let issued: DeviceAuthorizationResponse = parse(
@@ -1929,7 +1921,6 @@ mod tests {
         config.profile.id = uuid::Uuid::new_v4();
         config.rest_api.deployment_mode = crate::config::DeploymentMode::Hosted;
         config.paths.state = dir.path().display().to_string();
-        crate::licensing::tests::install_test_license(&config);
         let state = ApiState::in_memory(config);
         let (store, owner, request) =
             crate::auth::identity::tests::fixture_in(state.auth.store.clone());

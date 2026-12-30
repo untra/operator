@@ -224,7 +224,7 @@ mod tests {
             .provision_hosted_admin(&connection(), "fixture", false)
             .is_err());
         assert!(store.oidc_connections().unwrap().is_empty());
-        assert!(store.recent_audit(10).unwrap().is_empty());
+        assert_eq!(store.recent_audit(10).unwrap(), []);
     }
 
     #[test]

@@ -695,7 +695,7 @@ mod tests {
     #[test]
     fn test_task_no_augmentation() {
         let step = make_base_step(StepTypeTag::Task);
-        assert!(prompt_augmentation(&step).is_empty());
+        assert_eq!(prompt_augmentation(&step), "");
     }
 
     #[test]

@@ -372,7 +372,7 @@ mod tests {
 
         assert!(!result.passed);
         assert_eq!(result.exit_code, 1);
-        assert!(!result.artifacts.is_empty());
+        assert!(!result.artifacts.is_empty(), "expected non-empty");
     }
 
     #[tokio::test]

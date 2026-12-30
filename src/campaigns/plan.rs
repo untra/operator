@@ -261,7 +261,7 @@ mod tests {
         let (plan, all) = plan_board(&b);
         let plan = plan.unwrap();
         assert_eq!(plan.gates["FEAT-0001"], vec!["TASK-0009"]);
-        assert!(ready(&plan, &all).is_empty());
+        assert!(ready(&plan, &all).is_empty(), "expected empty");
 
         let mut b = Board::new();
         b.add("completed", "TASK-0009", "P2-medium", "");
@@ -278,7 +278,7 @@ mod tests {
         let plan = plan.unwrap();
         assert_eq!(plan.unsynced["FEAT-0001"], vec!["jira:PROJ-99"]);
         assert_eq!(plan.waves, vec![vec!["FEAT-0001"]]);
-        assert!(ready(&plan, &all).is_empty());
+        assert!(ready(&plan, &all).is_empty(), "expected empty");
     }
 
     #[test]

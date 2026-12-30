@@ -26,6 +26,7 @@ type LifecycleEntry = {
 };
 
 const queries = new Map<string, LifecycleEntry>();
+const queryLifecycles = new Map<string, ApiStore>();
 const mutations = new Map<string, ApiStore>();
 const secrets = new Map<string, unknown>();
 const lastErrors = new Map<string, Error>();
@@ -168,11 +169,11 @@ export function invalidateQueries(scope: QueryScope, affected: readonly string[]
 
 export function resetSessionState(): void {
   sessionVersion += 1;
-  for (const [id, entry] of queries) {
+  for (const [id, store] of queryLifecycles) {
     const lifecycle = findLifecycleById(id);
     if (lifecycle) {
-      entry.store.dispatch(lifecycle.subscribe(0));
-      entry.store.dispatch(lifecycle.destroy());
+      store.dispatch(lifecycle.subscribe(0));
+      store.dispatch(lifecycle.destroy());
     }
   }
   for (const [id, store] of mutations) {
@@ -182,6 +183,7 @@ export function resetSessionState(): void {
     }
   }
   queries.clear();
+  queryLifecycles.clear();
   mutations.clear();
   secrets.clear();
   lastErrors.clear();
@@ -265,6 +267,7 @@ export function queryController<Data, Params extends object>(
 ): QueryController<Data> {
   const scope = scopeFromHost(host);
   const id = lifecycleId(scope, definition.key, definition.params);
+  queryLifecycles.set(id, store);
   const lifecycle = asyncLifecycle(id, async (params: Params) => {
     try {
       const data = await definition.fetch(new OperatorApi(host), params);

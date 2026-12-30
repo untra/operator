@@ -376,6 +376,6 @@ mod tests {
         let manager = WorktreeManager::new(temp.path().to_path_buf());
 
         let worktrees = manager.list_project_worktrees("nonexistent").await.unwrap();
-        assert!(worktrees.is_empty());
+        assert!(worktrees.is_empty(), "{worktrees:?}");
     }
 }

@@ -1,0 +1,92 @@
+name: e2e-auth
+on:
+  workflow_dispatch:
+    inputs:
+      providers:
+        description: Hosted login coverage on Casa
+        type: choice
+        options: [keycloak, both, none]
+        default: keycloak
+        required: true
+
+concurrency:
+  group: e2e-auth
+  cancel-in-progress: false
+
+jobs:
+  integration:
+    if: github.ref == 'refs/heads/main' && github.repository == 'untra-operator/operator'
+    runs-on: docker
+    defaults:
+      run:
+        shell: bash
+    env:
+      REGISTRY_IMAGE: ${{ vars.REGISTRY_IMAGE }}
+      RUN_TAG: operator-auth-${{ github.run_id }}
+    steps:
+      - uses: https://forgejo.kube.untra.casa/actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Registry login
+        run: printf '%s' "$REGISTRY_TOKEN" | docker login "${REGISTRY_IMAGE%%/*}" -u "$REGISTRY_USERNAME" --password-stdin
+        env:
+          REGISTRY_USERNAME: ${{ secrets.REGISTRY_USERNAME }}
+          REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+      - name: Rust authentication and SQL tests
+        run: |
+          docker buildx build --load --target auth-tests -f Dockerfile.local \
+            --build-arg BASE_REGISTRY="${REGISTRY_IMAGE%/*}/mirror/" -t "$RUN_TAG:rust" .
+          docker run --rm --name "$RUN_TAG-rust" "$RUN_TAG:rust"
+      - name: Build browser runner
+        if: inputs.providers != 'none'
+        run: |
+          docker build --target hosted-auth --build-arg BASE_REGISTRY="${REGISTRY_IMAGE%/*}/mirror/" -t "$RUN_TAG:browser" e2e
+      - name: Hosted browser sessions
+        if: inputs.providers != 'none'
+        env:
+          PROVIDERS: ${{ inputs.providers }}
+          OPERATOR_E2E_CA_CERT: ${{ secrets.OPERATOR_E2E_CA_CERT }}
+          KEYCLOAK_PASSWORD: ${{ secrets.OPERATOR_E2E_KEYCLOAK_PASSWORD }}
+          AUTHENTIK_PASSWORD: ${{ inputs.providers == 'both' && secrets.OPERATOR_E2E_AUTHENTIK_PASSWORD || '' }}
+          OPERATOR_AUTHENTIK_SUBJECT: ${{ vars.OPERATOR_AUTHENTIK_SUBJECT }}
+        run: |
+          set -euo pipefail
+          : "${KEYCLOAK_PASSWORD:?Set OPERATOR_E2E_KEYCLOAK_PASSWORD}"
+          if [[ "$PROVIDERS" == both ]]; then
+            : "${AUTHENTIK_PASSWORD:?Set OPERATOR_E2E_AUTHENTIK_PASSWORD}"
+            : "${OPERATOR_AUTHENTIK_SUBJECT:?Set OPERATOR_AUTHENTIK_SUBJECT}"
+          fi
+          if [[ -z "$OPERATOR_E2E_CA_CERT" ]]; then
+            OPERATOR_E2E_CA_CERT=$(cat .forgejo/oidc/casa-root.pem)
+          fi
+          printf '%s\0' "$KEYCLOAK_PASSWORD" "$AUTHENTIK_PASSWORD" "$OPERATOR_E2E_CA_CERT" |
+            docker run --rm -i --name "$RUN_TAG-browser" --tmpfs /run/oidc:mode=0700 \
+              --env OPERATOR_AUTHENTIK_SUBJECT --entrypoint bash "$RUN_TAG:browser" oidc/run-ci.sh "$PROVIDERS"
+      - name: Clean up
+        if: always()
+        run: |
+          docker rm -f "$RUN_TAG-browser" "$RUN_TAG-rust" >/dev/null 2>&1 || true
+          docker rmi "$RUN_TAG:browser" "$RUN_TAG:rust" >/dev/null 2>&1 || true
+
+  workload:
+    if: github.ref == 'refs/heads/main' && github.repository == 'untra-operator/operator'
+    runs-on: docker
+    enable-openid-connect: true
+    steps:
+      - uses: https://forgejo.kube.untra.casa/actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify synthetic and live workload identities
+        env:
+          OPERATOR_E2E_CA_CERT: ${{ secrets.OPERATOR_E2E_CA_CERT }}
+        run: |
+          cd .forgejo/oidc
+          export NODE_EXTRA_CA_CERTS="$PWD/casa-root.pem"
+          if [ -n "$OPERATOR_E2E_CA_CERT" ]; then
+            export NODE_EXTRA_CA_CERTS="$RUNNER_TEMP/forgejo-ca.pem"
+            printf '%s\n' "$OPERATOR_E2E_CA_CERT" > "$NODE_EXTRA_CA_CERTS"
+            trap 'rm -f "$NODE_EXTRA_CA_CERTS"' EXIT
+          fi
+          npm ci --ignore-scripts --no-audit --no-fund
+          node --test verify.test.mjs
+          node live.mjs e2e-auth

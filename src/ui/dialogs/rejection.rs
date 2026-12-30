@@ -209,7 +209,7 @@ mod tests {
     fn test_rejection_dialog_new_initializes_correctly() {
         let dialog = RejectionDialog::new();
         assert!(!dialog.visible);
-        assert!(dialog.reason.is_empty());
+        assert_eq!(dialog.reason, "");
         assert_eq!(dialog.cursor_position, 0);
     }
 
@@ -224,7 +224,7 @@ mod tests {
 
         dialog.hide();
         assert!(!dialog.visible);
-        assert!(dialog.reason.is_empty());
+        assert_eq!(dialog.reason, "");
     }
 
     #[test]
@@ -259,7 +259,7 @@ mod tests {
 
         dialog.handle_backspace(); // Should be no-op
         assert_eq!(dialog.cursor_position, 0);
-        assert!(dialog.reason.is_empty());
+        assert_eq!(dialog.reason, "");
     }
 
     #[test]
@@ -327,6 +327,6 @@ mod tests {
 
         let cancel_result = dialog.cancel();
         assert!(!cancel_result.confirmed);
-        assert!(cancel_result.reason.is_empty());
+        assert_eq!(cancel_result.reason, "");
     }
 }

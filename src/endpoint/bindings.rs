@@ -138,7 +138,7 @@ mod tests {
     #[test]
     fn written_dir_is_up_to_date() {
         let dir = tempfile::tempdir().unwrap();
-        assert!(!outdated(dir.path()).is_empty());
+        assert!(!outdated(dir.path()).is_empty(), "expected non-empty");
         write(dir.path()).unwrap();
         assert_eq!(outdated(dir.path()), Vec::<String>::new());
     }
@@ -160,6 +160,6 @@ mod tests {
 
         write(dir.path()).unwrap();
         assert!(!stale.exists());
-        assert!(outdated(dir.path()).is_empty());
+        assert!(outdated(dir.path()).is_empty(), "expected empty");
     }
 }

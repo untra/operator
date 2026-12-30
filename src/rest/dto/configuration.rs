@@ -789,7 +789,7 @@ mod tests {
         let dto: DelegatorLaunchConfigDto = serde_json::from_str("{}").unwrap();
         assert!(!dto.yolo);
         assert!(dto.permission_mode.is_none());
-        assert!(dto.flags.is_empty());
+        assert!(dto.flags.is_empty(), "{:?}", dto.flags);
         assert!(dto.use_worktrees.is_none());
         assert!(dto.operator_relay.is_none());
     }

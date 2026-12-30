@@ -4,15 +4,11 @@
  * Slim orchestrator that delegates to per-section modules in ./sections/.
  * Each section owns its state, check logic, and tree item rendering.
  *
- * Sections use progressive disclosure - they only appear when every prerequisite
- * section is visible and not Red, mirroring the Rust TUI's section registry:
- *   Configuration, Workflows, Remote Targets, License: no prerequisites
- *   Connections <- config; Kanban, LLM Tools, Git <- connections
- *   Model Servers, Delegators <- llm; Issue Types <- kanban; Managed Projects <- git
  */
 
 import * as vscode from "vscode";
 import * as fs from "node:fs/promises";
+import { currentConnection } from "./connection";
 import { getResolvedConfigPath } from "./config-paths";
 import type { StatusItem } from "./status-item";
 import type { SectionContext, StatusSection } from "./sections/types";
@@ -27,7 +23,6 @@ import { ModelServerSection } from "./sections/modelserver-section";
 import { ManagedProjectsSection } from "./sections/managed-projects-section";
 import { RemoteTargetsSection } from "./sections/remote-targets-section";
 import { LicenseSection } from "./sections/license-section";
-import { WorkflowsSection } from "./sections/workflows-section";
 
 // Backward-compatible re-exports
 export { StatusItem } from "./status-item";
@@ -39,6 +34,22 @@ async function importSmolToml() {
   return import("smol-toml");
 }
 
+async function readConfigToml(configPath: string): Promise<Record<string, unknown> | undefined> {
+  if (!configPath) {
+    return undefined;
+  }
+  try {
+    const raw = await fs.readFile(configPath, "utf-8");
+    if (!raw.trim()) {
+      return {};
+    }
+    const { parse } = await importSmolToml();
+    return parse(raw);
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * TreeDataProvider for hierarchical status information
  */
@@ -47,63 +58,63 @@ export class StatusTreeProvider implements vscode.TreeDataProvider<StatusItem> {
   readonly onDidChangeTreeData = this._onDidChangeTreeData.event;
 
   private context: vscode.ExtensionContext;
-  private parsedConfig: Record<string, unknown> | null = null;
   private ticketsDir: string | undefined;
   private webhookServerRef?: { isRunning: () => boolean; getPort: () => number };
 
-  // Named section references for progressive disclosure
-  private configSection: ConfigSection;
-  private connectionsSection: ConnectionsSection;
-  private kanbanSection: KanbanSection;
-  private llmSection: LlmSection;
-  private gitSection: GitSection;
-  private issueTypeSection: IssueTypeSection;
-  private delegatorSection: DelegatorSection;
-  private modelServerSection: ModelServerSection;
-  private managedProjectsSection: ManagedProjectsSection;
-  private remoteTargetsSection: RemoteTargetsSection;
-  private licenseSection: LicenseSection;
-  private workflowsSection: WorkflowsSection;
-
-  // All sections for check() and routing
-  private allSections: StatusSection[];
-  private sectionMap: Map<string, StatusSection>;
+  private sections = this.createSections();
+  private revision = 0;
   private ctx: SectionContext;
 
-  constructor(context: vscode.ExtensionContext) {
+  constructor(
+    context: vscode.ExtensionContext,
+    private readonly publishPremium?: (premium: boolean) => void,
+  ) {
     this.context = context;
-    this.configSection = new ConfigSection();
-    this.connectionsSection = new ConnectionsSection();
-    this.kanbanSection = new KanbanSection();
-    this.llmSection = new LlmSection();
-    this.gitSection = new GitSection();
-    this.issueTypeSection = new IssueTypeSection();
-    this.delegatorSection = new DelegatorSection();
-    this.modelServerSection = new ModelServerSection();
-    this.managedProjectsSection = new ManagedProjectsSection();
-    this.remoteTargetsSection = new RemoteTargetsSection();
-    this.licenseSection = new LicenseSection();
-    this.workflowsSection = new WorkflowsSection();
-
-    // Canonical section order - must match the `SectionId` enum in
-    // src/ui/status_panel.rs (the single source of truth) and the TUI's
-    // section registry, so all three surfaces stay in sync.
-    this.allSections = [
-      this.configSection,
-      this.connectionsSection,
-      this.kanbanSection,
-      this.llmSection,
-      this.modelServerSection,
-      this.gitSection,
-      this.issueTypeSection,
-      this.delegatorSection,
-      this.managedProjectsSection,
-      this.workflowsSection,
-      this.remoteTargetsSection,
-      this.licenseSection,
-    ];
-    this.sectionMap = new Map(this.allSections.map((s) => [s.sectionId, s]));
     this.ctx = this.buildContext();
+  }
+
+  private createSections() {
+    const config = new ConfigSection();
+    const connections = new ConnectionsSection();
+    const kanban = new KanbanSection();
+    const llm = new LlmSection();
+    const git = new GitSection();
+    const license = new LicenseSection();
+    const all: StatusSection[] = [
+      config,
+      connections,
+      kanban,
+      llm,
+      new ModelServerSection(),
+      git,
+      new IssueTypeSection(),
+      new DelegatorSection(),
+      new ManagedProjectsSection(),
+      license,
+    ];
+    return {
+      config,
+      connections,
+      kanban,
+      llm,
+      git,
+      all,
+      license,
+      byId: new Map<string, StatusSection>(all.map((section) => [section.sectionId, section])),
+    };
+  }
+
+  redraw(): void {
+    this._onDidChangeTreeData.fire(undefined);
+  }
+
+  clearConnection(): void {
+    this.revision++;
+    this.publishPremium?.(false);
+    this.ticketsDir = undefined;
+    this.sections = this.createSections();
+    this.ctx = this.buildContext();
+    this._onDidChangeTreeData.fire(undefined);
   }
 
   setWebhookServer(server: { isRunning: () => boolean; getPort: () => number }): void {
@@ -116,57 +127,47 @@ export class StatusTreeProvider implements vscode.TreeDataProvider<StatusItem> {
   }
 
   async refresh(): Promise<void> {
-    this.parsedConfig = null;
     const ctx = this.buildContext();
 
-    // All sections run check() regardless of visibility
-    await Promise.allSettled(this.allSections.map((s) => s.check(ctx)));
-
-    // Set readiness flags after checks complete
-    ctx.configReady = this.configSection.isReady();
-    ctx.connectionsReady = this.connectionsSection.isConfigured();
-    ctx.kanbanConfigured = this.kanbanSection.isConfigured();
-    ctx.llmConfigured = this.llmSection.isConfigured();
-    ctx.gitConfigured = this.gitSection.isConfigured();
+    const revision = ++this.revision;
+    const sections = this.createSections();
+    await Promise.allSettled(
+      sections.all.map(async (section) => {
+        await section.check(ctx);
+        if (
+          section === sections.license &&
+          sections.license.premium &&
+          revision === this.revision
+        ) {
+          const targets = new RemoteTargetsSection();
+          await targets.check(ctx);
+          sections.all.splice(sections.all.indexOf(sections.license), 0, targets);
+          sections.byId.set(targets.sectionId, targets);
+        }
+      }),
+    );
+    if (revision !== this.revision) {
+      return;
+    }
+    ctx.configReady = sections.config.isReady();
+    ctx.connectionsReady = sections.connections.isConfigured();
+    ctx.kanbanConfigured = sections.kanban.isConfigured();
+    ctx.llmConfigured = sections.llm.isConfigured();
+    ctx.gitConfigured = sections.git.isConfigured();
+    this.sections = sections;
     this.ctx = ctx;
+    this.publishPremium?.(sections.license.premium);
 
     this._onDidChangeTreeData.fire(undefined);
   }
 
-  /**
-   * Read and cache config.toml
-   */
-  private async readConfigToml(): Promise<Record<string, unknown>> {
-    if (this.parsedConfig) {
-      return this.parsedConfig;
-    }
-
-    const configPath = getResolvedConfigPath();
-    if (!configPath) {
-      this.parsedConfig = {};
-      return this.parsedConfig;
-    }
-
-    try {
-      const raw = await fs.readFile(configPath, "utf-8");
-      if (raw.trim()) {
-        const { parse } = await importSmolToml();
-        this.parsedConfig = parse(raw);
-      } else {
-        this.parsedConfig = {};
-      }
-    } catch {
-      this.parsedConfig = {};
-    }
-
-    return this.parsedConfig;
-  }
-
   private buildContext(): SectionContext {
+    const configPath = getResolvedConfigPath();
+    let config: Promise<Record<string, unknown> | undefined> | undefined;
     return {
       extensionContext: this.context,
       ticketsDir: this.ticketsDir,
-      readConfigToml: () => this.readConfigToml(),
+      readConfigToml: () => (config ??= readConfigToml(configPath)),
       configReady: false,
       connectionsReady: false,
       kanbanConfigured: false,
@@ -190,7 +191,7 @@ export class StatusTreeProvider implements vscode.TreeDataProvider<StatusItem> {
       if (healthCache.has(sectionId)) {
         return healthCache.get(sectionId)!;
       }
-      const section = this.sectionMap.get(sectionId);
+      const section = this.sections.byId.get(sectionId);
       if (!section) {
         return "Red";
       }
@@ -202,7 +203,10 @@ export class StatusTreeProvider implements vscode.TreeDataProvider<StatusItem> {
     const prerequisitesMet = (section: StatusSection): boolean => {
       return section.prerequisites.every((prereqId) => {
         // Prerequisite must itself be visible (transitive) and not Red
-        const prereqSection = this.sectionMap.get(prereqId);
+        const prereqSection = this.sections.byId.get(prereqId);
+        if (prereqId === "connections" && !(this.ctx.configReady && this.ctx.connectionsReady)) {
+          return false;
+        }
         if (!prereqSection) {
           return false;
         }
@@ -210,7 +214,7 @@ export class StatusTreeProvider implements vscode.TreeDataProvider<StatusItem> {
       });
     };
 
-    return this.allSections.filter((s) => prerequisitesMet(s));
+    return this.sections.all.filter((s) => prerequisitesMet(s));
   }
 
   getTreeItem(element: StatusItem): vscode.TreeItem {
@@ -219,11 +223,14 @@ export class StatusTreeProvider implements vscode.TreeDataProvider<StatusItem> {
 
   getChildren(element?: StatusItem): StatusItem[] {
     if (!element) {
+      if (currentConnection().selection.kind === "undecided") {
+        return this.sections.connections.getChildren(this.ctx);
+      }
       return this.getVisibleSections().map((s) => s.getTopLevelItem(this.ctx));
     }
 
     // Route to section by sectionId
-    const section = element.sectionId ? this.sectionMap.get(element.sectionId) : undefined;
+    const section = element.sectionId ? this.sections.byId.get(element.sectionId) : undefined;
     if (section) {
       return section.getChildren(this.ctx, element);
     }

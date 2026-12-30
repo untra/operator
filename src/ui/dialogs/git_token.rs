@@ -206,7 +206,7 @@ mod tests {
     fn test_git_token_dialog_new_is_hidden() {
         let dialog = GitTokenDialog::new();
         assert!(!dialog.visible);
-        assert!(dialog.token().is_empty());
+        assert_eq!(dialog.token(), "");
         assert_eq!(dialog.cursor_position(), 0);
         assert!(dialog.error.is_none());
     }
@@ -229,7 +229,7 @@ mod tests {
 
         dialog.hide();
         assert!(!dialog.visible);
-        assert!(dialog.token().is_empty());
+        assert_eq!(dialog.token(), "");
         assert!(dialog.error.is_none());
     }
 
@@ -265,7 +265,7 @@ mod tests {
         dialog.show("github", "GitHub", "", "");
 
         dialog.handle_backspace();
-        assert!(dialog.token().is_empty());
+        assert_eq!(dialog.token(), "");
         assert_eq!(dialog.cursor_position(), 0);
     }
 
@@ -325,6 +325,6 @@ mod tests {
         assert_eq!(dialog.token(), "tok");
 
         dialog.hide();
-        assert!(dialog.token().is_empty());
+        assert_eq!(dialog.token(), "");
     }
 }

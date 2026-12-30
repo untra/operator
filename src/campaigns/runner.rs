@@ -326,7 +326,7 @@ mod tests {
         let mut c = Case::new(&b);
         c.slots = slots(8, 1);
         c.slots.per_repo_busy.insert("api".into(), 1);
-        assert!(c.decide().launch.is_empty());
+        assert!(c.decide().launch.is_empty(), "expected empty");
     }
 
     #[test]
@@ -360,7 +360,7 @@ mod tests {
         b.add("queue", "SPIKE-0001", "api", &[]);
         b.add("queue", "FIX-0002", "api", &["SPIKE-0001"]);
         let d = Case::new(&b).decide();
-        assert!(d.launch.is_empty());
+        assert!(d.launch.is_empty(), "{:?}", d.launch);
         assert_eq!(d.awaiting_operator, vec!["SPIKE-0001"]);
     }
 
@@ -369,7 +369,7 @@ mod tests {
         let mut c = Case::new(&diamond());
         c.entitled = false;
         let d = c.decide();
-        assert!(d.launch.is_empty());
+        assert!(d.launch.is_empty(), "{:?}", d.launch);
         assert_eq!(d.blocked["FEAT-0001"], BlockReason::License);
         assert_eq!(d.transition, None);
     }
@@ -394,7 +394,7 @@ mod tests {
         assert_eq!(c.decide().launch, vec!["FEAT-0001"]);
         c.run.record_launch("FEAT-0001");
         let d = c.decide();
-        assert!(d.launch.is_empty());
+        assert!(d.launch.is_empty(), "{:?}", d.launch);
         assert_eq!(
             d.transition,
             Some(RunTransition::Pause(
@@ -429,7 +429,7 @@ mod tests {
         c.live.insert("FEAT-0002".into());
         let d = c.decide();
         assert_eq!(d.stalled, vec!["FEAT-0001"]);
-        assert!(d.launch.is_empty());
+        assert!(d.launch.is_empty(), "{:?}", d.launch);
     }
 
     #[test]

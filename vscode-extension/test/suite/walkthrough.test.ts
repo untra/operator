@@ -336,5 +336,9 @@ suite("Walkthrough Test Suite", () => {
     test("includes grok", () => {
       assert.ok((LLM_TOOLS as readonly string[]).includes("grok"));
     });
+
+    test("includes agy", () => {
+      assert.ok((LLM_TOOLS as readonly string[]).includes("agy"));
+    });
   });
 });

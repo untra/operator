@@ -290,5 +290,5 @@ status: queued
         .iter()
         .find(|(_, text)| text.trim() == format!("bash {}", path.display()))
         .expect("launch should submit the generated command script");
-    assert!(!submission.0.is_empty());
+    assert_ne!(submission.0, "");
 }

@@ -1384,7 +1384,11 @@ mod tests {
         }"#;
 
         let schema = TemplateSchema::from_json(json).unwrap();
-        assert!(schema.steps[0].artifact_patterns.is_empty());
+        assert!(
+            schema.steps[0].artifact_patterns.is_empty(),
+            "{:?}",
+            schema.steps[0].artifact_patterns
+        );
         assert!(!schema.steps[0].has_artifact_patterns());
     }
 

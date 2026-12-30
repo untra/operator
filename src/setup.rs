@@ -418,7 +418,7 @@ mod tests {
         let options = SetupOptions::default();
         let result = initialize_workspace(&mut config, &options).unwrap();
 
-        assert!(!result.directories_created.is_empty());
+        assert!(!result.directories_created.is_empty(), "expected non-empty");
         assert!(tickets_path.join("queue").exists());
         assert!(tickets_path.join("in-progress").exists());
         assert!(tickets_path.join("completed").exists());
@@ -558,7 +558,7 @@ mod tests {
         initialize_workspace(&mut config, &options).unwrap();
 
         // No projects should be discovered
-        assert!(config.projects.is_empty());
+        assert!(config.projects.is_empty(), "{:?}", config.projects);
     }
 
     // --- Wizard choices that were previously collected and dropped ---

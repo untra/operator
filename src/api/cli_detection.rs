@@ -96,7 +96,7 @@ const CLI_SPECS: &[CliSpec] = &[
     // separate `fj` dependency to install.
     CliSpec {
         provider: Some(GitProvider::Forgejo),
-        name: "Gitea CLI (Forgejo-compatible)",
+        name: "Tea (Forgejo-compatible)",
         command: "tea",
         auth_args: &[],
         install_url: "https://about.gitea.com/products/tea/",
@@ -106,7 +106,7 @@ const CLI_SPECS: &[CliSpec] = &[
     },
     CliSpec {
         provider: Some(GitProvider::Gitea),
-        name: "Gitea CLI",
+        name: "Tea (Gitea)",
         command: "tea",
         auth_args: &[],
         install_url: "https://about.gitea.com/products/tea/",
@@ -297,13 +297,13 @@ mod tests {
     async fn test_detect_for_forgejo() {
         let info = detect_for(GitProvider::Forgejo).await;
         assert_eq!(info.command, "tea");
-        assert_eq!(info.name, "Gitea CLI (Forgejo-compatible)");
+        assert_eq!(info.name, "Tea (Forgejo-compatible)");
     }
 
     #[tokio::test]
     async fn test_detect_for_gitea() {
         let info = detect_for(GitProvider::Gitea).await;
         assert_eq!(info.command, "tea");
-        assert_eq!(info.name, "Gitea CLI");
+        assert_eq!(info.name, "Tea (Gitea)");
     }
 }

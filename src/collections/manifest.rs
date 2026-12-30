@@ -296,7 +296,11 @@ mod tests {
     fn test_workflow_hints_default_impl() {
         let hints = WorkflowHints::default();
         assert_eq!(hints.runner_semantics, "prompt_driven");
-        assert!(hints.memory_surfaces.is_empty());
+        assert!(
+            hints.memory_surfaces.is_empty(),
+            "{:?}",
+            hints.memory_surfaces
+        );
     }
 
     #[test]

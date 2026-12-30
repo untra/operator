@@ -18,6 +18,48 @@ pub struct Operation {
 
 pub const OPERATIONS: &[Operation] = &[
     Operation {
+        method: "PUT",
+        path: "/api/v1/workflows/boards/mapping",
+        capability: "kanban:update",
+        boundary: Boundary::Instance,
+    },
+    Operation {
+        method: "GET",
+        path: "/api/v1/workflows/boards",
+        capability: "tickets:read",
+        boundary: Boundary::Project,
+    },
+    Operation {
+        method: "POST",
+        path: "/api/v1/workflows/boards/records",
+        capability: "tickets:read",
+        boundary: Boundary::Project,
+    },
+    Operation {
+        method: "POST",
+        path: "/api/v1/workflows/records",
+        capability: "issuetypes:read",
+        boundary: Boundary::Instance,
+    },
+    Operation {
+        method: "POST",
+        path: "/api/v1/workflows/sample",
+        capability: "issuetypes:read",
+        boundary: Boundary::Instance,
+    },
+    Operation {
+        method: "GET",
+        path: "/api/v1/workflows/recipes",
+        capability: "issuetypes:read",
+        boundary: Boundary::Instance,
+    },
+    Operation {
+        method: "PUT",
+        path: "/api/v1/workflows/recipes/{name}",
+        capability: "issuetypes:create",
+        boundary: Boundary::Instance,
+    },
+    Operation {
         method: "GET",
         path: "/api/v1/license",
         capability: "license:read",
@@ -348,6 +390,18 @@ pub const OPERATIONS: &[Operation] = &[
         boundary: Boundary::Project,
     },
     Operation {
+        method: "POST",
+        path: "/api/v1/agents/{agent_id}/connect/attach",
+        capability: "agents:focus",
+        boundary: Boundary::Project,
+    },
+    Operation {
+        method: "POST",
+        path: "/api/v1/agents/{agent_id}/connect/redeem",
+        capability: "agents:focus",
+        boundary: Boundary::Project,
+    },
+    Operation {
         method: "GET",
         path: "/api/v1/projects",
         capability: "projects:read",
@@ -482,6 +536,12 @@ pub const OPERATIONS: &[Operation] = &[
     Operation {
         method: "GET",
         path: "/api/v1/git/providers",
+        capability: "git:read",
+        boundary: Boundary::Instance,
+    },
+    Operation {
+        method: "GET",
+        path: "/api/v1/git/config",
         capability: "git:read",
         boundary: Boundary::Instance,
     },
@@ -733,9 +793,26 @@ pub fn capability_descriptions() -> Vec<CapabilityDescription> {
 }
 
 pub fn browser_identity_route(path: &str) -> bool {
-    path.starts_with("/api/v1/auth/keys")
+    path == "/api/v1/auth/device/approve"
+        || path.starts_with("/api/v1/auth/keys")
         || path.starts_with("/api/v1/auth/users")
         || path.starts_with("/api/v1/auth/oidc/connections")
+}
+
+pub(crate) struct AuthorizationContext<'a> {
+    pub authority: &'a UserAuthority,
+    pub profile_id: uuid::Uuid,
+}
+
+impl AuthorizationContext<'_> {
+    pub fn authorize(&self, method: &str, path: &str) -> Result<(), ApiError> {
+        if self.authority.grants.profile_id != self.profile_id {
+            return Err(ApiError::Forbidden(
+                "Credential does not permit this profile".into(),
+            ));
+        }
+        authorize(self.authority, method, path)
+    }
 }
 
 pub fn authorize(authority: &UserAuthority, method: &str, path: &str) -> Result<(), ApiError> {
@@ -757,7 +834,7 @@ pub fn authorize(authority: &UserAuthority, method: &str, path: &str) -> Result<
             return Ok(());
         }
         if path == "/api/v1/auth/device/approve" {
-            return Err(denied());
+            return Ok(());
         }
         return if authority.user.administrator {
             Ok(())
@@ -823,6 +900,19 @@ pub fn tool_allowed(authority: Option<&UserAuthority>, name: &str) -> bool {
     })
 }
 
+pub(super) fn delegated_grants(
+    mut owner: super::identity::PermissionGrant,
+    key: &super::identity::PermissionGrant,
+) -> Option<super::identity::PermissionGrant> {
+    if owner.profile_id != key.profile_id {
+        return None;
+    }
+    owner.instance_wide &= key.instance_wide;
+    owner.capabilities.retain(|c| key.capabilities.contains(c));
+    owner.projects.retain(|p| key.projects.contains(p));
+    Some(owner)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -845,5 +935,28 @@ mod tests {
                 rule.path
             );
         }
+    }
+
+    #[test]
+    fn test_delegation_intersects_only_matching_profiles() {
+        use crate::auth::identity::PermissionGrant;
+        let owner = PermissionGrant {
+            profile_id: uuid::Uuid::new_v4(),
+            instance_wide: true,
+            capabilities: vec!["tickets:read".into(), "tickets:update".into()],
+            projects: vec!["one".into(), "two".into()],
+        };
+        let mut key = PermissionGrant {
+            profile_id: owner.profile_id,
+            instance_wide: false,
+            capabilities: vec!["tickets:read".into(), "other".into()],
+            projects: vec!["two".into(), "three".into()],
+        };
+        let result = delegated_grants(owner.clone(), &key).unwrap();
+        assert!(!result.instance_wide);
+        assert_eq!(result.capabilities, ["tickets:read"]);
+        assert_eq!(result.projects, ["two"]);
+        key.profile_id = uuid::Uuid::new_v4();
+        assert!(delegated_grants(owner, &key).is_none());
     }
 }

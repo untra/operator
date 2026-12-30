@@ -67,7 +67,7 @@ fn open_registry(path: &Path) -> Result<Connection> {
     std::fs::create_dir_all(path.parent().context("Registry needs a parent directory")?)?;
     let connection = Connection::open(path)?;
     connection.busy_timeout(std::time::Duration::from_secs(5))?;
-    connection.execute_batch("CREATE TABLE IF NOT EXISTS profiles (id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, config_path TEXT NOT NULL UNIQUE); CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);")?;
+    connection.execute_batch(include_str!("profile_registry.sql"))?;
     Ok(connection)
 }
 
@@ -843,5 +843,26 @@ mod tests {
 
         assert_eq!(stored_auth_path(&registry), server_auth);
         assert_eq!(config.server_auth_path, Some(server_auth));
+    }
+
+    #[test]
+    fn test_profile_registry_preserves_bound_paths() {
+        let temp = tempfile::tempdir().unwrap();
+        let registry = temp.path().join(REGISTRY_FILE);
+        let state = temp.path().join("O'Brien \u{03a9}, (test)");
+        let mut config = workspace_config(&state);
+        config.profile.name = "test_1-name".into();
+        register_in(&mut config, &registry).unwrap();
+        assert_eq!(auth_path_read_only(&registry).unwrap(), Some(state));
+        let name: String = read_registry(&registry)
+            .unwrap()
+            .unwrap()
+            .query_row(
+                "SELECT name FROM profiles WHERE id=?1",
+                [config.profile.id.to_string()],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(name, "test_1-name");
     }
 }

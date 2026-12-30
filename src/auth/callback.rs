@@ -164,7 +164,7 @@ mod tests {
         assert_eq!(claims.ticket_id.as_deref(), Some("FEAT-7"));
         assert_eq!(claims.session_id.as_deref(), Some("sess-7"));
         assert_eq!(claims.profile_id, Some(config.profile.id));
-        assert!(claims.scopes().is_empty());
+        assert!(claims.scopes().is_empty(), "expected empty");
         assert!(key.verify(&token, AUDIENCE_CALLBACK).is_err());
     }
 }

@@ -637,12 +637,21 @@ mod tests {
     }
 
     #[test]
+    fn test_resolve_model_server_implicit_for_agy() {
+        let config = Config::default();
+        let d = make_delegator("agy-neon", "agy", "gemini-4-neon-medium");
+        let server = resolve_model_server_for_delegator(&config, &d).unwrap();
+        assert_eq!(server.name, "google-api");
+        assert_eq!(server.kind, "google-api");
+    }
+
+    #[test]
     fn test_resolve_model_server_unknown_tool_without_named_server_errors() {
         let config = Config::default();
-        let d = make_delegator("agy-default", "agy", "default");
+        let d = make_delegator("custom-default", "custom-cli", "default");
         let err = resolve_model_server_for_delegator(&config, &d).unwrap_err();
         assert!(
-            matches!(err, ResolutionError::UnknownLlmTool(ref tool) if tool == "agy"),
+            matches!(err, ResolutionError::UnknownLlmTool(ref tool) if tool == "custom-cli"),
             "got {err:?}"
         );
     }

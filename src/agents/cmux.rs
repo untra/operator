@@ -1262,7 +1262,7 @@ mod tests {
 
         let topology = wrapper.session_topology("op-TASK-020").unwrap();
         assert_eq!(topology.wrapper_type, WrapperType::Cmux);
-        assert!(!topology.refs.is_empty());
+        assert!(!topology.refs.is_empty(), "expected non-empty");
         assert!(topology.refs.iter().any(|(label, _)| label == "workspace"));
         assert!(topology.refs.iter().any(|(label, _)| label == "window"));
         assert_eq!(topology.placement_hint.as_deref(), Some("auto"));

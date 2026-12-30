@@ -279,3 +279,7 @@ export function sessionTargets(agent: {
 export { PermissionSelector } from "../../webcomponents/src/components/PermissionSelector";
 export { ModelProviderCard } from "../../webcomponents/src/components/ModelProviderChoices";
 export * from "../../webcomponents/src/components/fields/validators";
+
+export function IssueTypesView() {
+  return null;
+}

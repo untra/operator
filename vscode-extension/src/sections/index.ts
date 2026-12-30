@@ -8,7 +8,6 @@ export type {
   KanbanState,
   LlmState,
   LlmToolInfo,
-  GitState,
 } from "./types";
 
 export { ConfigSection } from "./config-section";

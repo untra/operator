@@ -193,6 +193,8 @@ YOLO (auto-accept) mode enables fully autonomous execution by bypassing confirma
 | Claude | `--dangerously-skip-permissions` | Skips all permission prompts |
 | Gemini | `--auto-approve`, `-y` | Auto-approves all actions |
 | Codex | `-c approval_policy="never" --sandbox workspace-write` | Runs without approval prompts in the workspace sandbox |
+| Grok | `--always-approve` | Auto-approves all actions |
+| Antigravity CLI | `--dangerously-skip-permissions` | Skips all permission prompts |
 
 ## Example: Full Configuration
 
@@ -233,6 +235,8 @@ In the TUI, running agents show a tool indicator:
 | **A** | Claude/Anthropic | Rust (#C15F3C) |
 | **G** | Gemini | Purple (#6F42C1) |
 | **O** | Codex/OpenAI | Green |
+| **X** | Grok/xAI | Gray |
+| **G** | Antigravity CLI | Cyan |
 
 ## Detection Process
 

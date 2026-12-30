@@ -223,6 +223,6 @@ mod tests {
         assert_eq!(repo.path, PathBuf::from("/tmp/repo"));
         assert!(repo.is_primary);
         assert!(repo.setup_script.is_none());
-        assert!(repo.copy_files.is_empty());
+        assert!(repo.copy_files.is_empty(), "{:?}", repo.copy_files);
     }
 }

@@ -6,6 +6,8 @@ layout: doc
 
 Operator integrates with Git hosting platforms to manage branches and pull/merge requests.
 
+Gitea's official CLI is [gt](https://docs.gitea.com/cli/). Operator uses [Tea](https://gitea.com/gitea/tea) for its Gitea and Forgejo integrations. Install Tea 0.13 or later with the `tea api` command on execution targets that perform PR operations.
+
 ## Prerequisites
 
 All providers require:
@@ -26,6 +28,12 @@ table and architecture.
 | [GitLab](/getting-started/git/gitlab/) | Alpha | `glab` | Full MR integration |
 | [Forgejo](/getting-started/git/forgejo/) | Alpha | `tea` | Full PR integration via `tea api` |
 | [Gitea](/getting-started/git/gitea/) | Alpha | `tea` | Full PR integration via `tea api` |
+
+## Connect a provider in VS Code
+
+Expand **Git** in the Operator status tree and select your provider. For GitLab, Forgejo, and Gitea, confirm the HTTPS origin of your instance. Follow the authentication prompt. With a hosted connection, Operator checks the server's CLI and saves the configuration on the server. Set the displayed token environment variable there for persistence across restarts.
+
+With a local configuration and the daemon offline, setup saves to the workspace. The tree labels locally visible credentials as unverified by Operator. Select the token row to run setup again. Existing Bitbucket and Azure DevOps configurations appear as detection-only.
 
 ## Provider Auto-Detection
 

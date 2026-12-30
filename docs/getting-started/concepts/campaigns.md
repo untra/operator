@@ -93,8 +93,8 @@ Campaigns launch agents unattended, so they need a session wrapper that runs wit
 An agent connected to the [Operator MCP server](/getting-started/integrations/) can plan and start a campaign on its own. The tools are meant to be called in this order:
 
 1. `operator_list_issue_types` - learn which templates exist (`FEAT`, `FIX`, `TASK`, ...).
-2. `operator_preview_ticket_batch` - check a batch: allocated ids, waves, and any cycle or missing dependency. Nothing is written.
-3. `operator_create_campaign` - create a `draft` campaign.
+2. `operator_create_campaign` - create a draft campaign and keep the returned ID.
+3. `operator_preview_ticket_batch` - include that ID in the batch and check the allocated ticket IDs, waves, and dependency errors.
 4. `operator_create_tickets_bulk` - write the batch inside the campaign. Every ticket is written, or none is.
 5. `operator_campaign_status` - inspect the waves and what would launch first.
 6. `operator_launch_campaign` - with `dry_run: true` to see violations, then for real.
@@ -174,3 +174,51 @@ operator import openspec add-dark-mode --campaign
 ```
 
 The first sync creates the campaign, titled after the epic, project or parent; later syncs reuse it. A ticket you move to another campaign stays where you put it.
+
+## Importing a dataset as a dependency graph
+
+Create a draft campaign with `operator_create_campaign` (Premium). Replace `CAMP-0003` below with its returned ID and submit the request to `POST /api/v1/tickets/batch/preview` or `operator_preview_ticket_batch`. The example assumes `software-defects` is a configured project.
+
+Expect five tickets in three waves. The campaign runner launches the two authoring tasks first, then each evidence task once its authoring task completes. It launches the shared Rust review after both evidence tickets complete.
+
+```json
+{
+  "campaign": "CAMP-0003",
+  "dataset": {
+    "recipe": {
+      "source": "software-defects",
+      "collection": "dev_kanban",
+      "key_columns": ["case_id"],
+      "columns": { "summary": "case_id" },
+      "shared": { "project": "software-defects" },
+      "repeat": {},
+      "stages": [
+        { "name": "author", "workflow": "TASK", "columns": { "description": "source_path" } },
+        { "name": "evidence", "workflow": "TASK", "depends_on": ["author"],
+          "columns": { "description": "expected_deliverables" } }
+      ],
+      "group_review": {
+        "name": "review", "workflow": "TASK", "depends_on": ["evidence"],
+        "group_by": ["language"], "columns": { "summary": "language" },
+        "shared": { "project": "software-defects", "description": "Independently review the evidence" }
+      }
+    },
+    "rows": [
+      { "case_id": "case-1", "language": "Rust", "source_path": "cases/1", "expected_deliverables": "Test report" },
+      { "case_id": "case-2", "language": "Rust", "source_path": "cases/2", "expected_deliverables": "Test report" }
+    ]
+  }
+}
+```
+
+Each row stage inherits the recipe's mappings and can replace them by destination field. Repeat dimensions create separate copies of the row graph. The optional review uses its own shared values and can map any grouping column. Its dependencies span every selected stage and repeat combination in the submitted group.
+
+Bulk-create with `operator_create_tickets_bulk` or `POST /api/v1/tickets/batch`. Send the same request with the preview token in the top-level `confirmation` field. If you add or change the campaign after previewing, preview again to get a fresh token.
+
+Inspect the campaign with `operator campaign show CAMP-0003`. Dry-run the first wave with the MCP tool `operator_launch_campaign` and arguments `{"id":"CAMP-0003","dry_run":true}`. Use your returned campaign ID in both commands.
+
+For a live run, keep `operator api` running to drive later waves and start the first wave with `operator campaign launch CAMP-0003`. Ordinary `operator launch` selects by queue priority or accepts an explicit ticket ID. Either can start evidence or review while its prerequisites are still pending.
+
+Without Premium, omit `campaign` to preview and bulk-create the graph. The preview shows dependency waves. Coordinating execution through ordinary launches requires checking prerequisites yourself.
+
+Include the full group on subsequent submissions. Reordering rows reuses existing tickets. Changing group membership creates a review for the newly submitted set, with dependencies on both existing and new evidence tickets. Graph recipes use the dataset input on the batch API and MCP.

@@ -151,6 +151,11 @@ fn write_model_capability_section() -> String {
         if !entry.is_public() {
             continue;
         }
+        let implicit = if support.implicit_for.is_empty() {
+            "-".to_string()
+        } else {
+            support.implicit_for.join(", ")
+        };
         out.push_str(&format!(
             "| {label} | {protocol} | {class} | {probe} | {key} | {implicit} |\n",
             label = entry.label,
@@ -158,7 +163,6 @@ fn write_model_capability_section() -> String {
             class = support.class.slug(),
             probe = yn(support.probe),
             key = support.key_injectable.slug(),
-            implicit = support.implicit_for.unwrap_or("-"),
         ));
     }
     out

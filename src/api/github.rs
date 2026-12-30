@@ -344,11 +344,7 @@ impl GitHubClient {
         });
 
         // If there are checks, they must all pass
-        if !checks.is_empty() && !all_checks_pass {
-            return Ok(false);
-        }
-
-        Ok(true)
+        Ok(checks.is_empty() || all_checks_pass)
     }
 
     /// Get a summary status for a PR

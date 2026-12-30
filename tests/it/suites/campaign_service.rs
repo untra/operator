@@ -59,7 +59,7 @@ fn create_campaign_validates_named_policy_and_keeps_overrides() {
         detail.campaign.governance_overrides.unwrap().max_parallel,
         Some(2)
     );
-    assert!(detail.members.is_empty());
+    assert!(detail.members.is_empty(), "{:?}", detail.members);
 }
 
 #[test]

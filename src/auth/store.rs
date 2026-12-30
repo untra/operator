@@ -1,9 +1,7 @@
 //! The auth database and the service wrapping it.
 //!
-//! `rusqlite` is synchronous, so every public method here is `async` and does
-//! its work inside `spawn_blocking`. The connection sits behind a `Mutex`
-//! rather than a pool: this is a single-writer application over one small
-//! database, and a pool would add contention management for no benefit.
+//! Callers run synchronous SQLite operations off the async executor.
+//! Cloned stores share a single mutex-protected connection.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -59,7 +57,7 @@ pub enum RefreshOutcome {
         family_id: String,
     },
     /// The token was valid once but has already been redeemed. The family is
-    /// now revoked - see [`AuthStore::redeem_refresh_token`].
+    /// now revoked - see [`AuthStore::redeem_device_refresh`].
     Reused,
     /// No such token, or it is expired or revoked.
     Invalid,
@@ -67,7 +65,7 @@ pub enum RefreshOutcome {
 
 /// A `device_authorization` row as read during polling:
 /// `(id, client_id, scopes, expires_at, approved_at, denied_at, consumed_at,
-/// last_polled_at)`.
+/// last_polled_at, user_id, profile_id)`.
 type DeviceAuthorizationRow = (
     String,
     String,
@@ -77,13 +75,22 @@ type DeviceAuthorizationRow = (
     Option<String>,
     Option<String>,
     Option<String>,
+    Option<String>,
+    Option<String>,
 );
+
+#[derive(Debug, Clone)]
+pub struct DeviceOwner {
+    pub user_id: String,
+    pub profile_id: Uuid,
+}
 
 /// Outcome of polling a device authorization.
 #[derive(Debug)]
 pub enum DevicePollOutcome {
     /// Approved; the caller may mint tokens with these scopes.
     Approved {
+        owner: Option<DeviceOwner>,
         client_id: String,
         scopes: Vec<Scope>,
     },
@@ -150,6 +157,14 @@ pub fn restrict_to_owner(path: &Path) -> Result<()> {
 pub fn restrict_to_owner(_path: &Path) -> Result<()> {
     Ok(())
 }
+
+mod audit;
+mod devices;
+mod endpoints;
+mod keys;
+mod limits;
+mod refresh;
+mod sessions;
 
 impl AuthStore {
     pub(crate) fn retain_ownership(&mut self, ownership: Option<Arc<crate::ownership::Ownership>>) {
@@ -464,901 +479,6 @@ impl AuthStore {
             .try_into()
             .map_err(|_| anyhow!("stored telemetry key is not 32 bytes"))
     }
-
-    // =========================================================================
-    // Browser sessions
-    // =========================================================================
-
-    /// Create a session, returning `(session_token, csrf_token, expires_at)`.
-    /// Only hashes are stored, so neither value can be read back out.
-    pub fn create_session(&self) -> Result<(String, String, DateTime<Utc>)> {
-        let token = generate_secret()?;
-        let csrf = generate_secret()?;
-        let now = Utc::now();
-        let expires = now + SESSION_TTL;
-
-        self.with_conn(|conn| {
-            conn.execute(
-                "INSERT INTO session (id, token_hash, csrf_hash, created_at, expires_at) \
-                 VALUES (?1, ?2, ?3, ?4, ?5)",
-                rusqlite::params![
-                    Uuid::new_v4().to_string(),
-                    hash_secret(&token),
-                    hash_secret(&csrf),
-                    now.to_rfc3339(),
-                    expires.to_rfc3339(),
-                ],
-            )?;
-            Ok(())
-        })?;
-
-        Ok((token, csrf, expires))
-    }
-
-    /// Resolve a session cookie to a principal, refreshing `last_used_at`.
-    pub fn authenticate_session(&self, token: &str) -> Result<Option<Principal>> {
-        let hash = hash_secret(token);
-        let now = Utc::now();
-
-        let principal = self.with_conn(|conn| {
-            let row: Option<(String, String)> = conn
-                .query_row(
-                    "SELECT id, expires_at FROM session \
-                     WHERE token_hash = ?1 AND revoked_at IS NULL",
-                    [&hash],
-                    |r| Ok((r.get(0)?, r.get(1)?)),
-                )
-                .optional()?;
-
-            let Some((id, expires_at)) = row else {
-                return Ok(None);
-            };
-            let expires_at = parse_time(&expires_at)?;
-            if expires_at <= now {
-                return Ok(None);
-            }
-
-            Ok(Some(Principal {
-                subject: ADMIN_SUBJECT.to_string(),
-                scopes: Scope::ALL.to_vec(),
-                kind: PrincipalKind::Session,
-                expires_at: Some(expires_at),
-                session_id: Some(id),
-                ticket_id: None,
-                step: None,
-                agent_session_id: None,
-                endpoint_id: None,
-                authority: None,
-            }))
-        })?;
-        if let Some(id) = principal.as_ref().and_then(|p| p.session_id.as_deref()) {
-            self.usage
-                .record(super::usage::CredentialTable::Session, id, now);
-        }
-        Ok(principal)
-    }
-
-    /// Whether `csrf` matches the session's current or immediately previous
-    /// CSRF hash.
-    pub fn verify_csrf(&self, session_id: &str, csrf: &str) -> Result<bool> {
-        let provided = hash_secret(csrf);
-        self.with_conn(|conn| {
-            let stored: Option<(String, Option<String>)> = conn
-                .query_row(
-                    "SELECT csrf_hash, csrf_prev_hash FROM session \
-                     WHERE id = ?1 AND revoked_at IS NULL",
-                    [session_id],
-                    |r| Ok((r.get(0)?, r.get(1)?)),
-                )
-                .optional()?;
-            Ok(stored.is_some_and(|(current, previous)| {
-                let matches_current = crate::auth::secret::hashes_equal(&current, &provided);
-                let matches_previous =
-                    previous.is_some_and(|p| crate::auth::secret::hashes_equal(&p, &provided));
-                matches_current || matches_previous
-            }))
-        })
-    }
-
-    /// Issue a fresh CSRF token for an existing session.
-    ///
-    /// The SPA needs this after a page reload: the session cookie survives, but
-    /// the CSRF token was only ever held in memory. Rotating rather than
-    /// returning the existing one means the stored value stays hash-only. The
-    /// superseded hash is kept for exactly one more rotation, so another tab
-    /// holding it is not broken by this one reloading.
-    pub fn rotate_csrf(&self, session_id: &str) -> Result<Option<String>> {
-        let csrf = generate_secret()?;
-        let hash = hash_secret(&csrf);
-        self.with_conn(|conn| {
-            let n = conn.execute(
-                "UPDATE session SET csrf_prev_hash = csrf_hash, csrf_hash = ?1 \
-                 WHERE id = ?2 AND revoked_at IS NULL",
-                rusqlite::params![hash, session_id],
-            )?;
-            Ok((n > 0).then_some(csrf))
-        })
-    }
-
-    /// Revoke one session.
-    pub fn revoke_session(&self, session_id: &str) -> Result<()> {
-        let now = Utc::now().to_rfc3339();
-        self.with_conn(|conn| {
-            conn.execute(
-                "UPDATE session SET revoked_at = ?1 WHERE id = ?2 AND revoked_at IS NULL",
-                rusqlite::params![now, session_id],
-            )?;
-            Ok(())
-        })
-    }
-
-    /// All sessions, newest first.
-    pub fn list_sessions(&self, current_session_id: Option<&str>) -> Result<Vec<SessionSummary>> {
-        self.with_conn(|conn| {
-            let mut stmt = conn.prepare(
-                "SELECT id, created_at, expires_at, last_used_at, revoked_at \
-                 FROM session ORDER BY created_at DESC",
-            )?;
-            let rows = stmt
-                .query_map([], |r| {
-                    Ok((
-                        r.get::<_, String>(0)?,
-                        r.get::<_, String>(1)?,
-                        r.get::<_, String>(2)?,
-                        r.get::<_, Option<String>>(3)?,
-                        r.get::<_, Option<String>>(4)?,
-                    ))
-                })?
-                .collect::<std::result::Result<Vec<_>, _>>()?;
-
-            rows.into_iter()
-                .map(|(id, created, expires, last_used, revoked)| {
-                    Ok(SessionSummary {
-                        current: current_session_id == Some(id.as_str()),
-                        id,
-                        created_at: parse_time(&created)?,
-                        expires_at: parse_time(&expires)?,
-                        last_used_at: parse_opt_time(last_used.as_deref())?,
-                        revoked_at: parse_opt_time(revoked.as_deref())?,
-                    })
-                })
-                .collect()
-        })
-    }
-
-    // =========================================================================
-    // Refresh tokens
-    // =========================================================================
-
-    /// Start a refresh-token family and issue its first token.
-    pub fn create_refresh_family(&self, client_id: &str, scopes: &[Scope]) -> Result<String> {
-        let token = generate_secret()?;
-        self.with_conn(|conn| {
-            let tx = conn.transaction()?;
-            insert_refresh_family(&tx, client_id, scopes, &token, Utc::now())?;
-            tx.commit()?;
-            Ok(())
-        })
-        .map(|()| token)
-    }
-
-    /// Redeem a refresh token, rotating it.
-    ///
-    /// Presenting an **already-consumed** token means two parties hold the same
-    /// credential - the legitimate client and a thief - and there is no way to
-    /// tell which is calling. The whole family is revoked rather than guessing:
-    /// a forced re-authentication is a far better outcome than silently serving
-    /// an attacker.
-    pub fn redeem_refresh_token(&self, token: &str, client_id: &str) -> Result<RefreshOutcome> {
-        let hash = hash_secret(token);
-        let now = Utc::now();
-        let replacement = generate_secret()?;
-
-        self.with_conn(|conn| {
-            let tx = conn.transaction()?;
-
-            let row: Option<(String, String, Option<String>, String)> = tx
-                .query_row(
-                    "SELECT id, family_id, consumed_at, expires_at FROM refresh_token \
-                     WHERE token_hash = ?1",
-                    [&hash],
-                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
-                )
-                .optional()?;
-
-            let Some((token_id, family_id, consumed_at, expires_at)) = row else {
-                return Ok(RefreshOutcome::Invalid);
-            };
-
-            if consumed_at.is_some() {
-                tx.execute(
-                    "UPDATE refresh_family SET revoked_at = ?1, revoked_reason = 'token reuse' \
-                     WHERE id = ?2 AND revoked_at IS NULL",
-                    rusqlite::params![now.to_rfc3339(), family_id],
-                )?;
-                tx.commit()?;
-                return Ok(RefreshOutcome::Reused);
-            }
-
-            let family: Option<(String, String, String, Option<String>)> = tx
-                .query_row(
-                    "SELECT client_id, scopes, absolute_expires_at, revoked_at FROM refresh_family \
-                     WHERE id = ?1",
-                    [&family_id],
-                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
-                )
-                .optional()?;
-
-            let Some((registered_client_id, scopes, absolute_expires_at, revoked_at)) = family
-            else {
-                return Ok(RefreshOutcome::Invalid);
-            };
-            if registered_client_id != client_id {
-                return Ok(RefreshOutcome::Invalid);
-            }
-
-            // Idle expiry, absolute expiry, and revocation each end the family.
-            if revoked_at.is_some()
-                || parse_time(&expires_at)? <= now
-                || parse_time(&absolute_expires_at)? <= now
-            {
-                return Ok(RefreshOutcome::Invalid);
-            }
-
-            tx.execute(
-                "UPDATE refresh_token SET consumed_at = ?1 WHERE id = ?2",
-                rusqlite::params![now.to_rfc3339(), token_id],
-            )?;
-            tx.execute(
-                "INSERT INTO refresh_token (id, family_id, token_hash, created_at, expires_at) \
-                 VALUES (?1, ?2, ?3, ?4, ?5)",
-                rusqlite::params![
-                    Uuid::new_v4().to_string(),
-                    family_id,
-                    hash_secret(&replacement),
-                    now.to_rfc3339(),
-                    // Rotation resets the idle clock but never the absolute one.
-                    (now + REFRESH_IDLE_TTL).to_rfc3339(),
-                ],
-            )?;
-            tx.execute(
-                "UPDATE refresh_family SET last_used_at = ?1 WHERE id = ?2",
-                rusqlite::params![now.to_rfc3339(), family_id],
-            )?;
-            tx.commit()?;
-
-            Ok(RefreshOutcome::Rotated {
-                refresh_token: replacement,
-                scopes: decode_scopes(&scopes),
-                family_id,
-            })
-        })
-    }
-
-    // =========================================================================
-    // Endpoints
-    // =========================================================================
-
-    /// Pair an endpoint: one transaction creates its scopeless refresh family,
-    /// the family's first token, and the endpoint row. The endpoint id *is* the family id, so revoking either ends both.
-    /// Returns `(endpoint_id, refresh_token)`.
-    pub fn create_endpoint_family(&self, client_id: &str) -> Result<(String, String)> {
-        let token = generate_secret()?;
-        let now = Utc::now();
-        let id = self.with_conn(|conn| {
-            let tx = conn.transaction()?;
-            let id = insert_refresh_family(&tx, client_id, &[], &token, now)?;
-            let name: String = format!("{ENDPOINT_NAME_PREFIX}{}", &id[..ENDPOINT_NAME_ID_CHARS]);
-            tx.execute(
-                "INSERT INTO endpoint (id, name, created_at) VALUES (?1, ?2, ?3)",
-                rusqlite::params![id, name, now.to_rfc3339()],
-            )?;
-            tx.commit()?;
-            Ok(id)
-        })?;
-        Ok((id, token))
-    }
-
-    /// The endpoint, if it and its refresh family are both unrevoked and the
-    /// family has not passed its absolute deadline. Consulted on every request
-    /// so revocation takes effect before the access token expires.
-    pub fn endpoint_authority(&self, id: &str) -> Result<Option<EndpointRecord>> {
-        let Some(record) = self.get_endpoint(id)? else {
-            return Ok(None);
-        };
-        if record.revoked_at.is_some() {
-            return Ok(None);
-        }
-        let family: Option<(String, Option<String>)> = self.with_conn(|conn| {
-            Ok(conn
-                .query_row(
-                    "SELECT absolute_expires_at, revoked_at FROM refresh_family WHERE id = ?1",
-                    [id],
-                    |r| Ok((r.get(0)?, r.get(1)?)),
-                )
-                .optional()?)
-        })?;
-        match family {
-            Some((expires, None)) if parse_time(&expires)? > Utc::now() => Ok(Some(record)),
-            _ => Ok(None),
-        }
-    }
-
-    pub fn get_endpoint(&self, id: &str) -> Result<Option<EndpointRecord>> {
-        self.with_conn(|conn| {
-            conn.query_row(
-                &format!("SELECT {ENDPOINT_COLUMNS} FROM endpoint WHERE id = ?1"),
-                [id],
-                endpoint_row,
-            )
-            .optional()?
-            .map(EndpointRow::into_record)
-            .transpose()
-        })
-    }
-
-    /// Every endpoint ever paired, revoked ones included, newest first.
-    pub fn list_endpoints(&self) -> Result<Vec<EndpointRecord>> {
-        self.with_conn(|conn| {
-            let mut stmt = conn.prepare(&format!(
-                "SELECT {ENDPOINT_COLUMNS} FROM endpoint ORDER BY created_at DESC"
-            ))?;
-            let rows = stmt
-                .query_map([], endpoint_row)?
-                .collect::<std::result::Result<Vec<_>, _>>()?;
-            rows.into_iter().map(EndpointRow::into_record).collect()
-        })
-    }
-
-    /// Rename and/or toggle launching. `None` leaves a field unchanged.
-    /// Returns false for an unknown or revoked endpoint.
-    pub fn update_endpoint(
-        &self,
-        id: &str,
-        name: Option<&str>,
-        launch_enabled: Option<bool>,
-    ) -> Result<bool> {
-        self.with_conn(|conn| {
-            let changed = conn.execute(
-                "UPDATE endpoint SET name = COALESCE(?2, name), \
-                 named_by_admin = named_by_admin OR ?2 IS NOT NULL, \
-                 launch_enabled = COALESCE(?3, launch_enabled) \
-                 WHERE id = ?1 AND revoked_at IS NULL",
-                rusqlite::params![id, name, launch_enabled],
-            )?;
-            Ok(changed == 1)
-        })
-    }
-
-    /// Name the endpoint after the hostname it reports, unless an admin has
-    /// named it. Returns whether the name changed.
-    pub fn adopt_endpoint_hostname(&self, id: &str, hostname: &str) -> Result<bool> {
-        let hostname = hostname.trim();
-        if hostname.is_empty() {
-            return Ok(false);
-        }
-        let hostname: String = hostname.chars().take(ENDPOINT_NAME_MAX_CHARS).collect();
-        self.with_conn(|conn| {
-            let changed = conn.execute(
-                "UPDATE endpoint SET name = ?2 \
-                 WHERE id = ?1 AND revoked_at IS NULL AND named_by_admin = 0 AND name <> ?2",
-                rusqlite::params![id, hostname],
-            )?;
-            Ok(changed == 1)
-        })
-    }
-
-    /// Revoke an endpoint and its refresh family together. Returns false when
-    /// it is unknown or already revoked.
-    pub fn revoke_endpoint(&self, id: &str, reason: &str) -> Result<bool> {
-        let now = Utc::now().to_rfc3339();
-        self.with_conn(|conn| {
-            let tx = conn.transaction()?;
-            let changed = tx.execute(
-                "UPDATE endpoint SET revoked_at = ?2 WHERE id = ?1 AND revoked_at IS NULL",
-                rusqlite::params![id, now],
-            )?;
-            if changed == 1 {
-                tx.execute(
-                    "UPDATE refresh_family SET revoked_at = ?2, revoked_reason = ?3 \
-                     WHERE id = ?1 AND revoked_at IS NULL",
-                    rusqlite::params![id, now, reason],
-                )?;
-            }
-            tx.commit()?;
-            Ok(changed == 1)
-        })
-    }
-
-    pub fn record_endpoint_capabilities(
-        &self,
-        id: &str,
-        capabilities_json: &str,
-        capabilities_hash: &str,
-        now: DateTime<Utc>,
-    ) -> Result<()> {
-        self.with_conn(|conn| {
-            conn.execute(
-                "UPDATE endpoint SET capabilities_json = ?2, capabilities_hash = ?3, \
-                 last_seen_at = ?4 WHERE id = ?1",
-                rusqlite::params![id, capabilities_json, capabilities_hash, now.to_rfc3339()],
-            )?;
-            Ok(())
-        })
-    }
-
-    pub fn touch_endpoint(&self, id: &str, now: DateTime<Utc>) -> Result<()> {
-        self.with_conn(|conn| {
-            conn.execute(
-                "UPDATE endpoint SET last_seen_at = ?2 WHERE id = ?1",
-                rusqlite::params![id, now.to_rfc3339()],
-            )?;
-            Ok(())
-        })
-    }
-
-    /// Device-flow clients, for the security settings screen.
-    pub fn list_devices(&self) -> Result<Vec<DeviceSummary>> {
-        self.with_conn(|conn| {
-            let mut stmt = conn.prepare(
-                "SELECT id, client_id, scopes, created_at, absolute_expires_at, \
-                        last_used_at, revoked_at \
-                 FROM refresh_family ORDER BY created_at DESC",
-            )?;
-            let rows = stmt
-                .query_map([], |r| {
-                    Ok((
-                        r.get::<_, String>(0)?,
-                        r.get::<_, String>(1)?,
-                        r.get::<_, String>(2)?,
-                        r.get::<_, String>(3)?,
-                        r.get::<_, String>(4)?,
-                        r.get::<_, Option<String>>(5)?,
-                        r.get::<_, Option<String>>(6)?,
-                    ))
-                })?
-                .collect::<std::result::Result<Vec<_>, _>>()?;
-
-            rows.into_iter()
-                .map(
-                    |(id, client_id, scopes, created, expires, last_used, revoked)| {
-                        Ok(DeviceSummary {
-                            id,
-                            client_id,
-                            scopes: decode_scopes(&scopes),
-                            created_at: parse_time(&created)?,
-                            expires_at: parse_time(&expires)?,
-                            last_used_at: parse_opt_time(last_used.as_deref())?,
-                            revoked_at: parse_opt_time(revoked.as_deref())?,
-                        })
-                    },
-                )
-                .collect()
-        })
-    }
-
-    // =========================================================================
-    // Device authorization
-    // =========================================================================
-
-    /// Create a device authorization, returning `(device_code, user_code)`.
-    pub fn create_device_authorization(
-        &self,
-        client_id: &str,
-        scopes: &[Scope],
-    ) -> Result<(String, String)> {
-        let device_code = generate_secret()?;
-        let user_code = generate_user_code()?;
-        let now = Utc::now();
-
-        self.with_conn(|conn| {
-            conn.execute(
-                "INSERT INTO device_authorization \
-                 (id, device_code_hash, user_code, client_id, scopes, created_at, expires_at) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-                rusqlite::params![
-                    Uuid::new_v4().to_string(),
-                    hash_secret(&device_code),
-                    user_code,
-                    client_id,
-                    encode_scopes(scopes),
-                    now.to_rfc3339(),
-                    (now + Duration::seconds(DEVICE_CODE_TTL_SECS as i64)).to_rfc3339(),
-                ],
-            )?;
-            Ok(())
-        })?;
-
-        Ok((device_code, user_code))
-    }
-
-    /// Approve a pending device authorization by its user code.
-    pub fn approve_device(&self, user_code: &str) -> Result<Option<(String, Vec<Scope>)>> {
-        let now = Utc::now();
-        self.with_conn(|conn| {
-            let row: Option<(String, String, String, String)> = conn
-                .query_row(
-                    "SELECT id, client_id, scopes, expires_at FROM device_authorization \
-                     WHERE user_code = ?1 AND approved_at IS NULL AND denied_at IS NULL",
-                    [user_code],
-                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
-                )
-                .optional()?;
-
-            let Some((id, client_id, scopes, expires_at)) = row else {
-                return Ok(None);
-            };
-            if parse_time(&expires_at)? <= now {
-                return Ok(None);
-            }
-
-            conn.execute(
-                "UPDATE device_authorization SET approved_at = ?1 WHERE id = ?2",
-                rusqlite::params![now.to_rfc3339(), id],
-            )?;
-            Ok(Some((client_id, decode_scopes(&scopes))))
-        })
-    }
-
-    /// Poll a device authorization, consuming it once approved.
-    ///
-    /// The poll interval is enforced here rather than trusted to the client,
-    /// which is the only way it actually bounds anything.
-    pub fn poll_device(
-        &self,
-        device_code: &str,
-        requesting_client_id: &str,
-    ) -> Result<DevicePollOutcome> {
-        let hash = hash_secret(device_code);
-        let now = Utc::now();
-
-        self.with_conn(|conn| {
-            let tx = conn.transaction()?;
-            let row: Option<DeviceAuthorizationRow> = tx
-                .query_row(
-                    "SELECT id, client_id, scopes, expires_at, approved_at, denied_at, \
-                            consumed_at, last_polled_at \
-                     FROM device_authorization WHERE device_code_hash = ?1",
-                    [&hash],
-                    |r| {
-                        Ok((
-                            r.get(0)?,
-                            r.get(1)?,
-                            r.get(2)?,
-                            r.get(3)?,
-                            r.get(4)?,
-                            r.get(5)?,
-                            r.get(6)?,
-                            r.get(7)?,
-                        ))
-                    },
-                )
-                .optional()?;
-
-            let Some((
-                id,
-                client_id,
-                scopes,
-                expires_at,
-                approved_at,
-                denied_at,
-                consumed_at,
-                last_polled_at,
-            )) = row
-            else {
-                return Ok(DevicePollOutcome::Expired);
-            };
-
-            if client_id != requesting_client_id {
-                return Ok(DevicePollOutcome::Expired);
-            }
-
-            if consumed_at.is_some() || parse_time(&expires_at)? <= now {
-                return Ok(DevicePollOutcome::Expired);
-            }
-            if denied_at.is_some() {
-                return Ok(DevicePollOutcome::Denied);
-            }
-
-            if let Some(last) = parse_opt_time(last_polled_at.as_deref())? {
-                if (now - last).num_seconds() < DEVICE_POLL_INTERVAL_SECS as i64 {
-                    return Ok(DevicePollOutcome::SlowDown);
-                }
-            }
-            tx.execute(
-                "UPDATE device_authorization SET last_polled_at = ?1 WHERE id = ?2",
-                rusqlite::params![now.to_rfc3339(), id],
-            )?;
-
-            if approved_at.is_none() {
-                tx.commit()?;
-                return Ok(DevicePollOutcome::Pending);
-            }
-
-            // Consume on success so a device code is single-use.
-            tx.execute(
-                "UPDATE device_authorization SET consumed_at = ?1 WHERE id = ?2",
-                rusqlite::params![now.to_rfc3339(), id],
-            )?;
-            tx.commit()?;
-
-            Ok(DevicePollOutcome::Approved {
-                client_id,
-                scopes: decode_scopes(&scopes),
-            })
-        })
-    }
-
-    // =========================================================================
-    // Service access keys
-    // =========================================================================
-
-    /// Create an access key, returning `(summary, secret)`. The secret is
-    /// returned once and is unrecoverable afterward.
-    #[cfg(test)]
-    pub fn create_access_key(
-        &self,
-        name: &str,
-        scopes: &[Scope],
-        expires_in_days: u64,
-    ) -> Result<(AccessKeySummary, String)> {
-        let name = name.trim();
-        if name.is_empty() || name.len() > MAX_IDENTIFIER_LENGTH {
-            return Err(anyhow!("access key name must contain 1 to 128 characters"));
-        }
-        if scopes.is_empty() {
-            return Err(anyhow!("an access key must grant at least one scope"));
-        }
-        let unique_scopes: std::collections::HashSet<_> = scopes.iter().collect();
-        if unique_scopes.len() != scopes.len() {
-            return Err(anyhow!("access key scopes must be unique"));
-        }
-        if expires_in_days == 0 || expires_in_days > MAX_ACCESS_KEY_EXPIRY_DAYS {
-            return Err(anyhow!("access key expiry must be between 1 and 365 days"));
-        }
-
-        let secret = generate_prefixed_secret(ACCESS_KEY_PREFIX)?;
-        let id = Uuid::new_v4().to_string();
-        let now = Utc::now();
-        let expires = now
-            + Duration::try_days(i64::try_from(expires_in_days).unwrap_or(i64::MAX))
-                .ok_or_else(|| anyhow!("expiry is too far in the future"))?;
-
-        self.with_conn(|conn| {
-            conn.execute(
-                "INSERT INTO access_key (id, name, key_hash, scopes, created_at, expires_at) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                rusqlite::params![
-                    id,
-                    name,
-                    hash_secret(&secret),
-                    encode_scopes(scopes),
-                    now.to_rfc3339(),
-                    expires.to_rfc3339(),
-                ],
-            )?;
-            Ok(())
-        })?;
-
-        Ok((
-            AccessKeySummary {
-                id,
-                name: name.to_string(),
-                scopes: scopes.to_vec(),
-                created_at: now,
-                expires_at: expires,
-                last_used_at: None,
-                revoked_at: None,
-            },
-            secret,
-        ))
-    }
-
-    /// Exchange an access key for its scopes, recording the use.
-    #[cfg(test)]
-    pub fn redeem_access_key(&self, secret: &str) -> Result<Option<Vec<Scope>>> {
-        let hash = hash_secret(secret);
-        let now = Utc::now();
-
-        self.with_conn(|conn| {
-            let row: Option<(String, String, String, Option<String>)> = conn
-                .query_row(
-                    "SELECT id, scopes, expires_at, revoked_at FROM access_key \
-                     WHERE key_hash = ?1",
-                    [&hash],
-                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
-                )
-                .optional()?;
-
-            let Some((id, scopes, expires_at, revoked_at)) = row else {
-                return Ok(None);
-            };
-            if revoked_at.is_some() || parse_time(&expires_at)? <= now {
-                return Ok(None);
-            }
-
-            conn.execute(
-                "UPDATE access_key SET last_used_at = ?1 WHERE id = ?2",
-                rusqlite::params![now.to_rfc3339(), id],
-            )?;
-            Ok(Some(decode_scopes(&scopes)))
-        })
-    }
-
-    /// Revoke an access key.
-    #[cfg(test)]
-    pub fn revoke_access_key(&self, id: &str) -> Result<Option<DateTime<Utc>>> {
-        let now = Utc::now();
-        self.with_conn(|conn| {
-            let n = conn.execute(
-                "UPDATE access_key SET revoked_at = ?1 WHERE id = ?2 AND revoked_at IS NULL",
-                rusqlite::params![now.to_rfc3339(), id],
-            )?;
-            Ok((n > 0).then_some(now))
-        })
-    }
-
-    /// All access keys, newest first.
-    pub fn list_access_keys(&self) -> Result<Vec<AccessKeySummary>> {
-        self.with_conn(|conn| {
-            let mut stmt = conn.prepare(
-                "SELECT id, name, scopes, created_at, expires_at, last_used_at, revoked_at \
-                 FROM access_key ORDER BY created_at DESC",
-            )?;
-            let rows = stmt
-                .query_map([], |r| {
-                    Ok((
-                        r.get::<_, String>(0)?,
-                        r.get::<_, String>(1)?,
-                        r.get::<_, String>(2)?,
-                        r.get::<_, String>(3)?,
-                        r.get::<_, String>(4)?,
-                        r.get::<_, Option<String>>(5)?,
-                        r.get::<_, Option<String>>(6)?,
-                    ))
-                })?
-                .collect::<std::result::Result<Vec<_>, _>>()?;
-
-            rows.into_iter()
-                .map(|(id, name, scopes, created, expires, last_used, revoked)| {
-                    Ok(AccessKeySummary {
-                        id,
-                        name,
-                        scopes: decode_scopes(&scopes),
-                        created_at: parse_time(&created)?,
-                        expires_at: parse_time(&expires)?,
-                        last_used_at: parse_opt_time(last_used.as_deref())?,
-                        revoked_at: parse_opt_time(revoked.as_deref())?,
-                    })
-                })
-                .collect()
-        })
-    }
-
-    // =========================================================================
-    // Rate limiting
-    // =========================================================================
-
-    /// Check a rate-limit bucket without recording an attempt.
-    pub fn check_rate_limit(&self, bucket: &str) -> Result<RateLimitDecision> {
-        let now = Utc::now();
-        self.with_conn(|conn| {
-            let retry_after: Option<Option<String>> = conn
-                .query_row(
-                    "SELECT retry_after FROM rate_limit WHERE bucket = ?1",
-                    [bucket],
-                    |r| r.get(0),
-                )
-                .optional()?;
-
-            let Some(Some(retry_after)) = retry_after else {
-                return Ok(RateLimitDecision::Allow);
-            };
-            let retry_at = parse_time(&retry_after)?;
-            if retry_at <= now {
-                return Ok(RateLimitDecision::Allow);
-            }
-            Ok(RateLimitDecision::Backoff {
-                retry_after_secs: (retry_at - now).num_seconds().max(1) as u64,
-            })
-        })
-    }
-
-    /// Record a failed attempt and extend the backoff.
-    ///
-    /// Delay grows exponentially and is capped. It never becomes a permanent
-    /// lockout: on a single-account system that would be a denial-of-service
-    /// against the only person who could undo it.
-    pub fn record_failure(&self, bucket: &str) -> Result<()> {
-        const MAX_BACKOFF_SECS: i64 = 15 * 60;
-        let now = Utc::now();
-
-        self.with_conn(|conn| {
-            let attempts: Option<i64> = conn
-                .query_row(
-                    "SELECT attempts FROM rate_limit WHERE bucket = ?1",
-                    [bucket],
-                    |r| r.get(0),
-                )
-                .optional()?;
-
-            let attempts = attempts.unwrap_or(0) + 1;
-            // No delay for the first few attempts, then 2^n seconds, capped.
-            let delay = if attempts <= 3 {
-                0
-            } else {
-                (1i64 << (attempts - 3).min(20)).min(MAX_BACKOFF_SECS)
-            };
-            let retry_after = (now + Duration::seconds(delay)).to_rfc3339();
-
-            conn.execute(
-                "INSERT INTO rate_limit (bucket, attempts, first_at, last_at, retry_after) \
-                 VALUES (?1, ?2, ?3, ?3, ?4) \
-                 ON CONFLICT(bucket) DO UPDATE SET \
-                   attempts = ?2, last_at = ?3, retry_after = ?4",
-                rusqlite::params![bucket, attempts, now.to_rfc3339(), retry_after],
-            )?;
-            Ok(())
-        })
-    }
-
-    /// Clear a bucket after a success.
-    pub fn clear_rate_limit(&self, bucket: &str) -> Result<()> {
-        self.with_conn(|conn| {
-            conn.execute("DELETE FROM rate_limit WHERE bucket = ?1", [bucket])?;
-            Ok(())
-        })
-    }
-
-    // =========================================================================
-    // Audit
-    // =========================================================================
-
-    /// Append an audit record. Callers must never pass secret material.
-    pub fn audit(
-        &self,
-        action: crate::auth::audit::AuditAction,
-        detail: Option<&str>,
-        succeeded: bool,
-    ) -> Result<()> {
-        self.with_conn(|conn| {
-            conn.execute(
-                "INSERT INTO audit_log (at, event, subject, detail, succeeded) \
-                 VALUES (?1, ?2, ?3, ?4, ?5)",
-                rusqlite::params![
-                    Utc::now().to_rfc3339(),
-                    action.as_str(),
-                    ADMIN_SUBJECT,
-                    detail,
-                    i64::from(succeeded),
-                ],
-            )?;
-            Ok(())
-        })?;
-        crate::telemetry::events::audit_event(action, succeeded, detail);
-        Ok(())
-    }
-
-    /// Recent audit records, newest first, as `(at, event, detail, succeeded)`.
-    pub fn recent_audit(&self, limit: u32) -> Result<Vec<(String, String, Option<String>, bool)>> {
-        self.with_conn(|conn| {
-            let mut stmt = conn.prepare(
-                "SELECT at, event, detail, succeeded FROM audit_log \
-                 ORDER BY id DESC LIMIT ?1",
-            )?;
-            let rows = stmt
-                .query_map([limit], |r| {
-                    Ok((
-                        r.get::<_, String>(0)?,
-                        r.get::<_, String>(1)?,
-                        r.get::<_, Option<String>>(2)?,
-                        r.get::<_, i64>(3)? != 0,
-                    ))
-                })?
-                .collect::<std::result::Result<Vec<_>, _>>()?;
-            Ok(rows)
-        })
-    }
 }
 
 fn encode_scopes(scopes: &[Scope]) -> String {
@@ -1401,8 +521,6 @@ pub const ENDPOINT_NAME_PREFIX: &str = "endpoint-";
 const ENDPOINT_NAME_ID_CHARS: usize = 8;
 /// Longest endpoint name kept, whether reported or set by an admin.
 pub const ENDPOINT_NAME_MAX_CHARS: usize = 128;
-const ENDPOINT_COLUMNS: &str = "id, name, created_at, revoked_at, launch_enabled, \
-     capabilities_json, capabilities_hash, last_seen_at";
 
 /// A paired endpoint as stored. Capabilities stay raw JSON here so the auth
 /// store does not depend on the endpoint wire protocol.
@@ -1464,18 +582,21 @@ fn insert_refresh_family(
     scopes: &[Scope],
     token: &str,
     now: DateTime<Utc>,
+    owner: Option<&DeviceOwner>,
 ) -> Result<String> {
     let family_id = Uuid::new_v4().to_string();
     tx.execute(
         "INSERT INTO refresh_family \
-         (id, client_id, scopes, created_at, absolute_expires_at) \
-         VALUES (?1, ?2, ?3, ?4, ?5)",
+         (id, client_id, scopes, created_at, absolute_expires_at, user_id, profile_id) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
         rusqlite::params![
             family_id,
             client_id,
             encode_scopes(scopes),
             now.to_rfc3339(),
             (now + REFRESH_ABSOLUTE_TTL).to_rfc3339(),
+            owner.map(|o| &o.user_id),
+            owner.map(|o| o.profile_id.to_string()),
         ],
     )?;
     tx.execute(
@@ -1814,7 +935,7 @@ mod tests {
     fn test_endpoint_family_creates_a_live_endpoint_and_a_device() {
         let s = store();
         let (id, refresh) = s.create_endpoint_family(ENDPOINT_CLIENT).unwrap();
-        assert!(!refresh.is_empty());
+        assert_ne!(refresh, "");
 
         let ep = s.endpoint_authority(&id).unwrap().expect("live endpoint");
         assert_eq!(ep.id, id);
@@ -1829,7 +950,7 @@ mod tests {
             .find(|d| d.id == id)
             .expect("the endpoint's family is a device");
         assert_eq!(device.client_id, ENDPOINT_CLIENT);
-        assert!(device.scopes.is_empty());
+        assert!(device.scopes.is_empty(), "{:?}", device.scopes);
     }
 
     #[test]

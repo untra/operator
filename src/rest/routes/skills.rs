@@ -47,7 +47,7 @@ pub async fn list(State(state): State<ApiState>) -> Json<SkillsResponse> {
         }
 
         // Scan project directories (relative to cwd)
-        let mut project_dirs = skill_dirs.project.clone();
+        let mut project_dirs = skill_dirs.project;
         if let Some(ov) = overrides {
             project_dirs.extend(ov.project.iter().cloned());
         }

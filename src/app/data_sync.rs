@@ -220,7 +220,7 @@ impl App {
                         if step_schema.has_artifact_patterns() {
                             artifact_context.insert(
                                 agent.id.clone(),
-                                (PathBuf::from(wt), step_schema.artifact_patterns.clone()),
+                                (PathBuf::from(wt), step_schema.artifact_patterns),
                             );
                         }
                     }

@@ -11,8 +11,8 @@
     "supports_permission_mode": false
   },
   "model_aliases": [
-    "gpt-4o",
-    "o1",
+    "gpt-5.3-codex",
+    "gpt-5.2-codex",
     "o3"
   ],
   "arg_mapping": {

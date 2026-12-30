@@ -1,19 +1,17 @@
+import { openApiSpec } from "../../src/open-operator-ui";
 import * as assert from "node:assert";
 import * as sinon from "sinon";
 import * as vscode from "vscode";
-import { openApprovalPage } from "../../src/auth/sign-in";
+import { fakeCredentials, MemorySecrets } from "./helpers/credentials";
+import { TokenStore } from "../../src/auth/token-store";
+import { openApprovalPage, signIn, pendingApproval } from "../../src/auth/sign-in";
 import {
   approvalTarget,
-  connectionModeFromInspect,
-  downloadsApply,
-  effectiveMode,
   gateRemoteMcp,
   localAdoptMismatch,
   normalizeFailureMessage,
   normalizeRemoteOrigin,
-  shouldStartWebhook,
-  startupAction,
-  swaggerUrl,
+  resolveConnection,
 } from "../../src/connection";
 
 suite("connection", () => {
@@ -63,119 +61,39 @@ suite("connection", () => {
     });
   });
 
-  suite("mode", () => {
-    test("an unset mode is local", () => {
-      assert.strictEqual(connectionModeFromInspect(undefined), "local");
-      assert.strictEqual(connectionModeFromInspect({ globalValue: "local" }), "local");
+  suite("resolveConnection()", () => {
+    const hosted = "https://operator.example.com";
+    const suggested = "https://workspace.example.com";
+
+    test("user settings alone never attach a workspace", () => {
+      assert.deepStrictEqual(resolveConnection({ userUrl: hosted }), { kind: "undecided" });
+      assert.deepStrictEqual(resolveConnection({}), { kind: "undecided" });
     });
 
-    test("workspace remote wins over a global local value", () => {
-      assert.strictEqual(
-        connectionModeFromInspect({ globalValue: "local", workspaceValue: "remote" }),
-        "remote",
-      );
+    test("a configuration root attaches locally unless disconnected", () => {
+      assert.deepStrictEqual(resolveConnection({ configRoot: true, userUrl: hosted }), {
+        kind: "local",
+      });
+      assert.deepStrictEqual(resolveConnection({ configRoot: true, choice: { kind: "off" } }), {
+        kind: "undecided",
+      });
     });
 
-    test("a non-loopback URL is remote even when the mode setting is local", () => {
-      assert.strictEqual(effectiveMode("local", "https://operator.kube.untra.casa"), "remote");
-      assert.strictEqual(effectiveMode("local", "http://localhost:7008"), "local");
-      assert.strictEqual(effectiveMode("remote", "http://localhost:7008"), "remote");
+    test("approved workspace suggestions must still match", () => {
+      assert.deepStrictEqual(
+        resolveConnection({ suggestion: suggested, approvedOrigin: suggested }),
+        { kind: "hosted", origin: suggested },
+      );
+      assert.deepStrictEqual(resolveConnection({ suggestion: hosted, approvedOrigin: suggested }), {
+        kind: "undecided",
+      });
     });
 
-    test("downloads apply only to a local connection", () => {
-      assert.strictEqual(
-        downloadsApply({ mode: "local", explicitApiUrl: "http://127.0.0.1:7008" }),
-        true,
+    test("an explicitly entered origin belongs to the workspace", () => {
+      assert.deepStrictEqual(
+        resolveConnection({ choice: { kind: "hosted", origin: suggested }, userUrl: hosted }),
+        { kind: "hosted", origin: suggested },
       );
-      assert.strictEqual(
-        downloadsApply({ mode: "remote", explicitApiUrl: "https://operator.kube.untra.casa" }),
-        false,
-      );
-      assert.strictEqual(
-        downloadsApply({ mode: "local", explicitApiUrl: "https://operator.kube.untra.casa" }),
-        false,
-      );
-    });
-  });
-
-  suite("startupAction()", () => {
-    test("a reachable authenticated server attaches", () => {
-      assert.strictEqual(
-        startupAction({
-          mode: "remote",
-          apiUrl: "https://operator.kube.untra.casa",
-          reachable: true,
-          authenticated: true,
-          autoStart: true,
-          hasConfig: true,
-        }),
-        "attach",
-      );
-    });
-
-    test("remote auth failure does not start a local server", () => {
-      assert.strictEqual(
-        startupAction({
-          mode: "remote",
-          apiUrl: "https://operator.kube.untra.casa",
-          reachable: true,
-          authenticated: false,
-          autoStart: true,
-          hasConfig: true,
-        }),
-        "sign-in",
-      );
-    });
-
-    test("an unreachable remote host is reported and autoStart does not run", () => {
-      assert.strictEqual(
-        startupAction({
-          mode: "remote",
-          apiUrl: "https://operator.kube.untra.casa",
-          reachable: false,
-          authenticated: false,
-          autoStart: true,
-          hasConfig: true,
-        }),
-        "report-unreachable",
-      );
-    });
-
-    test("local autoStart still starts a server when nothing is listening", () => {
-      assert.strictEqual(
-        startupAction({
-          mode: "local",
-          apiUrl: "http://localhost:7008",
-          reachable: false,
-          authenticated: false,
-          autoStart: true,
-          hasConfig: true,
-        }),
-        "start-local",
-      );
-    });
-
-    test("a non-loopback URL stored while mode is local does not auto-start", () => {
-      assert.strictEqual(
-        startupAction({
-          mode: "local",
-          apiUrl: "https://operator.kube.untra.casa",
-          reachable: false,
-          authenticated: false,
-          autoStart: true,
-          hasConfig: true,
-        }),
-        "report-unreachable",
-      );
-    });
-
-    test("webhook starts only for a local connection that has config", () => {
-      assert.strictEqual(shouldStartWebhook("local", "http://localhost:7008", true), true);
-      assert.strictEqual(
-        shouldStartWebhook("remote", "https://operator.kube.untra.casa", true),
-        false,
-      );
-      assert.strictEqual(shouldStartWebhook("local", "http://localhost:7008", false), false);
     });
   });
 
@@ -201,13 +119,25 @@ suite("connection", () => {
         undefined,
       );
     });
+  });
 
-    test("swagger follows the saved origin", () => {
-      assert.strictEqual(
-        swaggerUrl("https://operator.kube.untra.casa"),
-        "https://operator.kube.untra.casa/swagger-ui",
-      );
-    });
+  test("opens the raw specification in the browser with local port forwarding", async () => {
+    const local = "http://127.0.0.1:7040";
+    const remote = "https://operator.example.com";
+    const forwarded = vscode.Uri.parse("https://forwarded.example.com/api-docs/openapi.json");
+    const map = sinon.stub(vscode.env, "asExternalUri").resolves(forwarded);
+    const open = sinon.stub(vscode.env, "openExternal").resolves(true);
+    try {
+      await openApiSpec(local);
+      assert.equal(map.firstCall.args[0].toString(), `${local}/api-docs/openapi.json`);
+      assert.equal(open.firstCall.args[0], forwarded);
+      await openApiSpec(remote);
+      assert.equal(open.secondCall.args[0].toString(), `${remote}/api-docs/openapi.json`);
+      sinon.assert.calledOnce(map);
+    } finally {
+      map.restore();
+      open.restore();
+    }
   });
 
   suite("approval and MCP", () => {
@@ -260,6 +190,49 @@ suite("connection", () => {
         ok: true,
         transportUrl: "https://operator.kube.untra.casa/api/v1/mcp/sse",
       });
+    });
+
+    test("a declined browser launch keeps the same code available for reopening until cancelled", async () => {
+      const origin = "https://operator.example.com";
+      const credentials = fakeCredentials();
+      credentials.token = undefined;
+      const manual = `${origin}/#/device`;
+      const complete = `${manual}?user_code=ABCD-EFGH`;
+      const code = {
+        user_code: "ABCD-EFGH",
+        device_code: "private",
+        verification_uri: manual,
+        verification_uri_complete: complete,
+        interval: 0,
+        expires_in: 600,
+      };
+      const fetcher = sinon.stub(globalThis, "fetch");
+      fetcher
+        .withArgs(`${origin}/api/v1/auth/device/code`, sinon.match.any)
+        .resolves(Response.json(code));
+      fetcher
+        .withArgs(manual, sinon.match.any)
+        .resolves(new Response("<html></html>", { headers: { "content-type": "text/html" } }));
+      const open = sinon.stub(vscode.env, "openExternal").resolves(false);
+      const notified = sinon.promise<boolean>();
+      sinon.stub(vscode.window, "showWarningMessage").callsFake(() => {
+        if (notified.status === "pending") {
+          void notified.resolve(true);
+        }
+        return Promise.resolve(undefined);
+      });
+      const attempt = signIn(origin, credentials, new TokenStore(new MemorySecrets()));
+      await notified;
+      const approval = pendingApproval();
+      assert.ok(approval);
+      assert.equal(approval.code, code.user_code);
+      assert.equal(approval.address, manual);
+      await approval.reopen();
+      assert.equal(open.callCount, 2);
+      approval.cancel();
+      assert.equal((await attempt)?.status, "cancelled");
+      assert.equal(pendingApproval(), undefined);
+      assert.equal(fetcher.callCount, 2);
     });
 
     test("openApprovalPage leaves a public origin unchanged", async () => {

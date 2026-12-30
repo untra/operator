@@ -1,11 +1,3 @@
-/**
- * Campaigns view: campaign -> wave -> ticket, read from the Operator REST API.
- *
- * Campaigns are Premium. Without a license the view stays visible with a
- * single row linking to the license page, so the feature reads as locked
- * rather than missing.
- */
-
 import * as vscode from "vscode";
 import type { OperatorApiClient } from "./api-client";
 import type {
@@ -18,7 +10,7 @@ import type {
 
 const LAUNCHABLE: ReadonlySet<CampaignStatus> = new Set(["draft", "ready", "paused"]);
 
-export type CampaignNodeKind = "paywall" | "message" | "campaign" | "wave" | "ticket";
+export type CampaignNodeKind = "message" | "campaign" | "wave" | "ticket";
 
 export class CampaignNode extends vscode.TreeItem {
   constructor(
@@ -105,14 +97,6 @@ function ticketNode(member: CampaignMember, view: CampaignStatusView): CampaignN
   return node;
 }
 
-function paywallNode(): CampaignNode {
-  const node = new CampaignNode("paywall", "Campaigns", vscode.TreeItemCollapsibleState.None);
-  node.description = "Premium license required";
-  node.iconPath = new vscode.ThemeIcon("lock");
-  node.command = { command: "operator.openLicense", title: "Open License" };
-  return node;
-}
-
 function messageNode(text: string): CampaignNode {
   const node = new CampaignNode("message", text, vscode.TreeItemCollapsibleState.None);
   node.iconPath = new vscode.ThemeIcon("warning");
@@ -123,30 +107,48 @@ export class CampaignTreeProvider implements vscode.TreeDataProvider<CampaignNod
   private readonly changed = new vscode.EventEmitter<CampaignNode | undefined>();
   readonly onDidChangeTreeData = this.changed.event;
 
+  private premium = false;
+  private revision = 0;
   private client: OperatorApiClient | undefined;
   private roots: CampaignNode[] = [];
   private readonly views = new Map<string, CampaignStatusView>();
 
-  setApiClient(client: OperatorApiClient | undefined): void {
-    this.client = client;
+  setPremium(premium: boolean): void {
+    if (premium !== this.premium) {
+      this.premium = premium;
+      this.clear();
+    }
   }
 
-  async refresh(): Promise<void> {
+  setApiClient(client: OperatorApiClient | undefined): void {
+    this.client = client;
+    this.clear();
+  }
+
+  private clear(): void {
+    this.revision++;
+    this.roots = [];
     this.views.clear();
-    this.roots = await this.loadRoots();
     this.changed.fire(undefined);
   }
 
-  private async loadRoots(): Promise<CampaignNode[]> {
-    if (!this.client) {
+  async refresh(): Promise<void> {
+    const revision = ++this.revision;
+    this.views.clear();
+    const roots = await this.loadRoots(this.client);
+    if (revision !== this.revision) {
+      return;
+    }
+    this.roots = roots;
+    this.changed.fire(undefined);
+  }
+
+  private async loadRoots(client: OperatorApiClient | undefined): Promise<CampaignNode[]> {
+    if (!client || !this.premium) {
       return [];
     }
     try {
-      const license = await this.client.license();
-      if (!license.premium) {
-        return [paywallNode()];
-      }
-      const list = await this.client.listCampaigns();
+      const list = await client.listCampaigns();
       return list.campaigns.map(campaignNode);
     } catch (err) {
       return [messageNode(err instanceof Error ? err.message : "Campaigns unavailable")];
@@ -155,10 +157,14 @@ export class CampaignTreeProvider implements vscode.TreeDataProvider<CampaignNod
 
   private async view(campaignId: string): Promise<CampaignStatusView | undefined> {
     const cached = this.views.get(campaignId);
-    if (cached || !this.client) {
+    if (cached || !this.client || !this.premium) {
       return cached;
     }
+    const revision = this.revision;
     const view = await this.client.campaignStatus(campaignId);
+    if (revision !== this.revision) {
+      return undefined;
+    }
     this.views.set(campaignId, view);
     return view;
   }

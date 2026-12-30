@@ -670,7 +670,7 @@ mod tests {
             session_id: Some("sess-1".into()),
             profile_id: None,
         }));
-        assert!(span_attrs(&p).is_empty());
+        assert_eq!(span_attrs(&p), []);
         assert_eq!(p.session_id().as_deref(), Some("sess-1"));
         assert_eq!(
             string_attr(resource_attrs(&p), attr::OPERATOR_TICKET_ID).as_deref(),
@@ -948,7 +948,7 @@ mod tests {
         });
         for enabled in [false, true] {
             let (out, stats) = payload.redacted(&Redactor::new(&KEY).unwrap(), policy(enabled));
-            assert!(log_record(&out).attributes.is_empty());
+            assert!(log_record(&out).attributes.is_empty(), "expected empty");
             assert_eq!(stats.dropped, 5);
         }
     }
@@ -1018,7 +1018,7 @@ mod tests {
             ],
         );
         let (out, stats) = payload.redacted(&Redactor::new(&KEY).unwrap(), policy(true));
-        assert!(span_attrs(&out).is_empty());
+        assert_eq!(span_attrs(&out), []);
         assert_eq!(stats.dropped, 3);
     }
 

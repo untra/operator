@@ -35,13 +35,25 @@ VS Code terminal integration for [Operator](https://github.com/untra/operator) m
 
 This extension also runs in [Cursor](https://www.cursor.com). Install it from the [OpenVSX registry](https://open-vsx.org/) (Cursor's default extension search) or via the `.vsix` from GitHub releases.
 
+## Connect to Operator
+
+Run **Operator: Choose Connection**. Select **Off** to keep Operator disabled for this workspace. Select **Local** for a single-user Operator. To connect to a hosted Operator, select **Remote**, enter your administrator's HTTPS origin and run **Operator: Sign In**. User settings can prefill the HTTPS address. A trusted folder with its own `.tickets/operator/config.toml` connects locally. Other folders stay idle until you choose. Use **Disconnect This Workspace** to detach a project. During sign-in, **Connections** lets you reopen the browser approval page, copy the code or cancel.
+
+**License** is the last section in **Status**. Free users can select **Explore Premium** there. With a Premium license, the sidebar also shows **Remote Targets** and **Campaigns**, including for a local Operator.
+
 ## Configuration
 
 | Setting | Default | Description |
 |---------|---------|-------------|
 | `operator.webhookPort` | `7009` | Port for webhook server |
-| `operator.autoStart` | `true` | Start server on VS Code launch |
-| `operator.terminalPrefix` | `op-` | Prefix for managed terminal names |
+| `operator.autoStart` | `true` | Start the local API when none is reachable |
+| `operator.terminalPrefix` | `op-` | Deprecated. Operator assigns terminal names. |
+| `operator.connectionMode` | Unset | Preferred choice in the workspace connection picker |
+| `operator.apiUrl` | Unset | Discover the local API or use an approved HTTPS origin |
+| `operator.workingDirectory` | Unset | Working directory for the local Operator process |
+| `operator.ticketsDir` | `.tickets` | Local tickets path, absolute or relative to the working directory |
+| `operator.operatorPath` | Unset | Explicit local Operator executable |
+| `operator.opr8rPath` | Unset | Explicit local opr8r executable |
 
 ## Commands
 
@@ -54,7 +66,9 @@ This extension also runs in [Cursor](https://www.cursor.com). Install it from th
 
 ## API Endpoints
 
-The extension exposes a local HTTP API for Operator to manage terminals:
+In local mode, each editor window registers its loopback port and a dedicated bearer under `~/.operator/vscode-sessions/`. Terminal operations require that window's bearer in the HTTP Authorization header. The registration is private to the OS user and is removed when the listener stops. Browser-origin requests are rejected.
+
+For a hosted session, use **Operator: Attach to Agent Terminal**. The signed-in account needs the `agents:focus` capability for the project and SSH access to the agent host. The server supplies its SSH alias and workspace path. VS Code opens that Remote-SSH workspace and redeems a single-use reference before attaching. Configure the server's SSH alias in your local SSH configuration.
 
 | Endpoint | Method | Description |
 |----------|--------|-------------|
@@ -94,6 +108,8 @@ npm test
 # Package extension
 npm run package
 ```
+
+Run `npm run test:e2e -- secret-storage` on macOS to check credential persistence across two editor launches. The runner creates and unlocks a keychain in a temporary home and removes it at teardown. Set `OPERATOR_E2E_VSCODE_PATH` to use an installed VS Code executable.
 
 ## License
 

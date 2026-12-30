@@ -78,7 +78,7 @@ mod tests {
         let input = b"\n\n";
         let mut output: Vec<u8> = Vec::new();
         run(state, &input[..], &mut output).await.unwrap();
-        assert!(output.is_empty());
+        assert!(output.is_empty(), "{output:?}");
     }
 
     #[tokio::test]

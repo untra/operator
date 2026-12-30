@@ -148,6 +148,13 @@ pub static ROUTE_RULES: &[RouteRule] = &[
     read("GET", "/api/v1/setup/collections"),
     admin("POST", "/api/v1/setup/initialize"),
     // --- Issue types --------------------------------------------------------
+    write("PUT", "/api/v1/workflows/boards/mapping"),
+    read("GET", "/api/v1/workflows/boards"),
+    read("POST", "/api/v1/workflows/boards/records"),
+    read("POST", "/api/v1/workflows/records"),
+    read("POST", "/api/v1/workflows/sample"),
+    read("GET", "/api/v1/workflows/recipes"),
+    write("PUT", "/api/v1/workflows/recipes/{name}"),
     read("GET", "/api/v1/issuetypes"),
     write("POST", "/api/v1/issuetypes"),
     read("GET", "/api/v1/issuetypes/{key}"),
@@ -176,6 +183,8 @@ pub static ROUTE_RULES: &[RouteRule] = &[
     read("GET", "/api/v1/agents/active"),
     read("GET", "/api/v1/agents/{agent_id}"),
     read("GET", "/api/v1/agents/{agent_id}/connect/terminal"),
+    execute("POST", "/api/v1/agents/{agent_id}/connect/attach"),
+    execute("POST", "/api/v1/agents/{agent_id}/connect/redeem"),
     write("POST", "/api/v1/agents/{agent_id}/approve"),
     write("POST", "/api/v1/agents/{agent_id}/reject"),
     // Focus shells out to the session multiplexer binary.
@@ -214,6 +223,7 @@ pub static ROUTE_RULES: &[RouteRule] = &[
     admin("POST", "/api/v1/kanban/session-env"),
     // --- Git onboarding -----------------------------------------------------
     read("GET", "/api/v1/git/providers"),
+    read("GET", "/api/v1/git/config"),
     execute("POST", "/api/v1/git/validate"),
     admin("PUT", "/api/v1/git/config"),
     admin("POST", "/api/v1/git/session-env"),
@@ -321,6 +331,7 @@ impl Principal {
             PrincipalKind::TelemetryIngest => true,
             PrincipalKind::AccessToken | PrincipalKind::LocalProcess => {
                 self.has_scope(Scope::Admin)
+                    && self.authority.as_ref().is_none_or(|a| a.user.administrator)
             }
             PrincipalKind::Session
             | PrincipalKind::Endpoint

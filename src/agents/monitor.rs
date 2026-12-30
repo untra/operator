@@ -597,7 +597,7 @@ mod tests {
 
         assert_eq!(result.checked, 0);
         assert_eq!(result.alive, 0);
-        assert!(result.orphaned.is_empty());
+        assert!(result.orphaned.is_empty(), "{:?}", result.orphaned);
     }
 
     #[test]
@@ -629,7 +629,7 @@ mod tests {
 
         assert_eq!(result.checked, 1);
         assert_eq!(result.alive, 1);
-        assert!(result.orphaned.is_empty());
+        assert!(result.orphaned.is_empty(), "{:?}", result.orphaned);
     }
 
     #[test]
@@ -730,8 +730,12 @@ mod tests {
         let result = monitor.reconcile_on_startup().unwrap();
 
         assert_eq!(result.active, 0);
-        assert!(result.orphaned.is_empty());
-        assert!(result.stale_sessions.is_empty());
+        assert!(result.orphaned.is_empty(), "{:?}", result.orphaned);
+        assert!(
+            result.stale_sessions.is_empty(),
+            "{:?}",
+            result.stale_sessions
+        );
     }
 
     #[test]
@@ -761,8 +765,12 @@ mod tests {
         let result = monitor.reconcile_on_startup().unwrap();
 
         assert_eq!(result.active, 1);
-        assert!(result.orphaned.is_empty());
-        assert!(result.stale_sessions.is_empty());
+        assert!(result.orphaned.is_empty(), "{:?}", result.orphaned);
+        assert!(
+            result.stale_sessions.is_empty(),
+            "{:?}",
+            result.stale_sessions
+        );
     }
 
     #[test]
@@ -793,7 +801,11 @@ mod tests {
         assert_eq!(result.active, 0);
         assert_eq!(result.orphaned.len(), 1);
         assert_eq!(result.orphaned[0], "op-TASK-200");
-        assert!(result.stale_sessions.is_empty());
+        assert!(
+            result.stale_sessions.is_empty(),
+            "{:?}",
+            result.stale_sessions
+        );
 
         // Verify agent is marked as orphaned
         let state = State::load(&config).unwrap();
@@ -814,7 +826,7 @@ mod tests {
         let result = monitor.reconcile_on_startup().unwrap();
 
         assert_eq!(result.active, 0);
-        assert!(result.orphaned.is_empty());
+        assert!(result.orphaned.is_empty(), "{:?}", result.orphaned);
         assert_eq!(result.stale_sessions.len(), 1);
         assert_eq!(result.stale_sessions[0], "op-UNKNOWN-999");
     }

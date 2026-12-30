@@ -394,7 +394,7 @@ mod tests {
         let state = ApiState::new(config, PathBuf::from("/tmp/test-ms"));
         let resp = list(State(state)).await;
 
-        assert!(resp.total >= crate::config::shipped_llm_tools().len());
+        assert!(resp.total >= crate::config::implicit_model_servers().len());
         assert!(resp.servers.iter().any(|s| s.name == "anthropic-api"));
         assert!(resp.servers.iter().any(|s| s.name == "openai-api"));
         assert!(resp.servers.iter().any(|s| s.name == "google-api"));

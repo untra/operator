@@ -2156,7 +2156,7 @@ mod tests {
             .unwrap();
         assert_eq!(group.expected_total, 2);
         assert_eq!(group.pending_launches.len(), 2);
-        assert!(group.agent_ids.is_empty());
+        assert!(group.agent_ids.is_empty(), "{:?}", group.agent_ids);
         assert!(group.agent_variant_keys.is_empty());
     }
 

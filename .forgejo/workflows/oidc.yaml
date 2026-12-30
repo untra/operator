@@ -1,0 +1,27 @@
+name: oidc
+on:
+  workflow_dispatch: {}
+
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main' && github.repository == 'untra-operator/operator'
+    runs-on: docker
+    enable-openid-connect: true
+    steps:
+      - uses: https://forgejo.kube.untra.casa/actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify workload identity
+        env:
+          OPERATOR_E2E_CA_CERT: ${{ secrets.OPERATOR_E2E_CA_CERT }}
+        run: |
+          cd .forgejo/oidc
+          export NODE_EXTRA_CA_CERTS="$PWD/casa-root.pem"
+          if [ -n "$OPERATOR_E2E_CA_CERT" ]; then
+            export NODE_EXTRA_CA_CERTS="$RUNNER_TEMP/forgejo-ca.pem"
+            printf '%s\n' "$OPERATOR_E2E_CA_CERT" > "$NODE_EXTRA_CA_CERTS"
+            trap 'rm -f "$NODE_EXTRA_CA_CERTS"' EXIT
+          fi
+          npm ci --ignore-scripts --no-audit --no-fund
+          node --test verify.test.mjs
+          node live.mjs

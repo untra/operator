@@ -310,7 +310,10 @@ mod tests {
         let caps = Capabilities::new();
         assert!(!caps.has_ai());
         assert!(!caps.has_repo());
-        assert!(caps.providers_needing_refresh().is_empty());
+        assert!(
+            caps.providers_needing_refresh().is_empty(),
+            "expected empty"
+        );
     }
 
     #[test]
@@ -321,7 +324,10 @@ mod tests {
         for _ in 0..2 {
             caps.record_error(&ApiError::unauthorized("anthropic"));
         }
-        assert!(caps.providers_needing_refresh().is_empty());
+        assert!(
+            caps.providers_needing_refresh().is_empty(),
+            "expected empty"
+        );
         assert_eq!(caps.auth_failure_count("anthropic"), 2);
 
         // Hit threshold

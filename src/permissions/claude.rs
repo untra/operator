@@ -113,7 +113,7 @@ mod tests {
         let translator = ClaudeTranslator;
         let permissions = PermissionSet::default();
         let flags = translator.generate_cli_flags(&permissions);
-        assert!(flags.is_empty());
+        assert!(flags.is_empty(), "{flags:?}");
     }
 
     #[test]

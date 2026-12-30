@@ -269,7 +269,7 @@ mod tests {
         assert!(x.launch_config.unwrap().yolo);
         // Shared core fields Operator can't model export empty.
         assert!(p.system_prompt.is_none());
-        assert!(p.skills.is_empty());
+        assert!(p.skills.is_empty(), "{:?}", p.skills);
     }
 
     #[test]

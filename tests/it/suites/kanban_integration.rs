@@ -584,8 +584,8 @@ mod linear_tests {
         eprintln!("Found {} issues for user {}", issues.len(), users[0].name);
 
         for issue in &issues {
-            assert!(!issue.id.is_empty());
-            assert!(!issue.key.is_empty());
+            assert_ne!(issue.id, "");
+            assert_ne!(issue.key, "");
         }
     }
 

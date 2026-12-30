@@ -15,9 +15,16 @@ import * as vscode from "vscode";
 import { discoverApiUrl, OperatorApiClient } from "./api-client";
 import { isLoopbackUrl } from "./auth/credentials";
 
+export async function openApiSpec(origin: string): Promise<void> {
+  const url = vscode.Uri.parse(new URL("/api-docs/openapi.json", origin).href);
+  await vscode.env.openExternal(isLoopbackUrl(origin) ? await vscode.env.asExternalUri(url) : url);
+}
+
 /** Sections of the hosted UI we can deep-link to (hash routes from ui/src/main.tsx). */
 export type OperatorUiRoute =
   | "dashboard"
+  | "new-workflow"
+  | "create-tickets"
   | "issuetypes"
   | "projects"
   | "kanban"
@@ -35,6 +42,8 @@ export type OperatorUiRoute =
 
 const ROUTE_HASH: Record<OperatorUiRoute, string> = {
   dashboard: "#/",
+  "new-workflow": "#/workflows/new",
+  "create-tickets": "#/tickets/create",
   issuetypes: "#/issuetypes",
   projects: "#/projects",
   kanban: "#/kanban",
@@ -63,6 +72,7 @@ export async function openOperatorUi(
   ticketsDir: string | undefined,
   route: OperatorUiRoute,
   id?: string,
+  query?: Record<string, string>,
 ): Promise<void> {
   const apiUrl = await discoverApiUrl(ticketsDir);
 
@@ -93,9 +103,11 @@ export async function openOperatorUi(
   }
 
   const detail = id ? `/${encodeURIComponent(id)}` : "";
+  const params = new URLSearchParams(query).toString();
+  const fragment = ROUTE_HASH[route] + detail + (params ? `?${params}` : "");
   if (!isLoopbackUrl(apiUrl)) {
-    const url = `${apiUrl.replace(/\/+$/, "")}/${ROUTE_HASH[route]}${detail}`;
-    await vscode.env.openExternal(vscode.Uri.parse(url));
+    const base = vscode.Uri.parse(`${apiUrl.replace(/\/+$/, "")}/`);
+    await vscode.env.openExternal(base.with({ fragment: fragment.slice(1) }));
     return;
   }
 
@@ -103,12 +115,14 @@ export async function openOperatorUi(
   // route is appended after mapping because asExternalUri can drop a fragment.
   const external = await vscode.env.asExternalUri(vscode.Uri.parse(apiUrl));
   const base = external.toString().replace(/\/+$/, "");
-  const url = `${base}/${ROUTE_HASH[route]}${detail}`;
+  const url = `${base}/${fragment}`;
 
   try {
     await vscode.commands.executeCommand("simpleBrowser.show", url);
   } catch {
     // Simple Browser unavailable for some reason - fall back to the OS browser.
-    await vscode.env.openExternal(vscode.Uri.parse(url));
+    await vscode.env.openExternal(
+      vscode.Uri.parse(`${base}/`).with({ fragment: fragment.slice(1) }),
+    );
   }
 }

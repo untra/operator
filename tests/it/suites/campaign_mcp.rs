@@ -103,7 +103,7 @@ async fn preview_allocates_ids_and_waves_without_writing() {
         preview["tickets"][4]["depends_on"],
         json!(["TASK-0001", "jira:PRICE-1"])
     );
-    assert!(ws.queued().is_empty());
+    assert!(ws.queued().is_empty(), "expected empty");
 }
 
 #[tokio::test]
@@ -114,7 +114,7 @@ async fn bulk_create_needs_write_tools() {
         .await
         .unwrap_err();
     assert!(err.contains("expose_ticket_write_tools"), "{err}");
-    assert!(ws.queued().is_empty());
+    assert!(ws.queued().is_empty(), "expected empty");
 }
 
 #[tokio::test]

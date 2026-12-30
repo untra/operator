@@ -70,6 +70,7 @@ Operator integrates with many providers and tools across several **verticals**. 
 | Codex | ![Beta](https://img.shields.io/badge/Beta-E8A33D) | Included | [Codex](https://operator.untra.io/getting-started/agents/codex/) |
 | Gemini CLI | ![Alpha](https://img.shields.io/badge/Alpha-6495ED) | Included | [Gemini CLI](https://operator.untra.io/getting-started/agents/gemini-cli/) |
 | Grok | ![Alpha](https://img.shields.io/badge/Alpha-6495ED) | Included | [Grok](https://operator.untra.io/getting-started/agents/grok/) |
+| Antigravity CLI | ![Alpha](https://img.shields.io/badge/Alpha-6495ED) | Included | [Antigravity CLI](https://operator.untra.io/getting-started/agents/agy/) |
 
 ## Platform
 
@@ -137,6 +138,7 @@ Advertising status (GA/Beta/Alpha) is not the same as a live connection probe. L
 | Codex | path-version | api-key | openai | yes | yes | yes | partial |
 | Gemini CLI | path-version | api-key | google | yes | yes | yes | none |
 | Grok | path-version | oauth-and-key | openai | yes | yes | yes | none |
+| Antigravity CLI | path-version | oauth-and-key | google | yes | yes | yes | none |
 
 ## Model provider capabilities
 
@@ -146,7 +148,7 @@ A model provider is **connected** when its model-list probe succeeds. Gateways (
 |---|---|---|---|---|---|
 | Anthropic | anthropic | first-party | yes | yes | claude |
 | OpenAI | openai | first-party | yes | yes | codex |
-| Google | google | first-party | yes | yes | gemini |
+| Google | google | first-party | yes | yes | gemini, agy |
 | xAI | openai | first-party | yes | yes | grok |
 | Ollama | openai | gateway | yes | optional | - |
 | OpenRouter | openai | gateway | yes | yes | - |
@@ -163,3 +165,4 @@ Operator does not currently block incompatible delegators at launch; this matrix
 | Codex | Incompatible | Native | Incompatible | Native | Native | Native |
 | Gemini CLI | Incompatible | Incompatible | Native | Incompatible | Bridge | Bridge |
 | Grok | Incompatible | Native | Incompatible | Native | Native | Native |
+| Antigravity CLI | Incompatible | Incompatible | Native | Incompatible | Bridge | Bridge |

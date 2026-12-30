@@ -114,6 +114,9 @@ docs:
           - title: Grok
             url: /getting-started/agents/grok/
             icon: xai
+          - title: Antigravity CLI
+            url: /getting-started/agents/agy/
+            icon: antigravity
       - title: Supported Model Providers
         url: /getting-started/model-servers/
         children:

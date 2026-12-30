@@ -621,8 +621,8 @@ mod tests {
 
     #[test]
     fn test_project_action_description() {
-        assert!(!ProjectAction::AddOperatorAgents.description().is_empty());
-        assert!(!ProjectAction::AssessProject.description().is_empty());
+        assert_ne!(ProjectAction::AddOperatorAgents.description(), "");
+        assert_ne!(ProjectAction::AssessProject.description(), "");
     }
 
     // ProjectsDialog tests
@@ -632,7 +632,7 @@ mod tests {
 
         assert!(!dialog.visible);
         assert_eq!(dialog.step, ProjectsDialogStep::SelectProject);
-        assert!(dialog.projects.is_empty());
+        assert!(dialog.projects.is_empty(), "{:?}", dialog.projects);
         assert!(dialog.selected_project.is_none());
         assert!(dialog.selected_action.is_none());
         assert!(matches!(dialog.creation_state, TicketCreationState::Idle));

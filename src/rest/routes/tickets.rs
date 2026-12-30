@@ -630,7 +630,7 @@ mod tests {
         let resp = preview(State(state), Json(request)).await.unwrap().0;
         assert_eq!(resp.errors.len(), 1);
         assert_eq!(resp.errors[0].field, "summary");
-        assert!(resp.markdown.is_empty());
+        assert_eq!(resp.markdown, "");
     }
 
     fn write_ticket(root: &std::path::Path, column: &str, name: &str, frontmatter: &str) -> Ticket {

@@ -1529,7 +1529,11 @@ mod tests {
         // Configuration has no prerequisites, so it is always met.
         let config = dtos.iter().find(|d| d.id == "config").unwrap();
         assert!(config.met);
-        assert!(config.prerequisites.is_empty());
+        assert!(
+            config.prerequisites.is_empty(),
+            "{:?}",
+            config.prerequisites
+        );
         // Managed Projects requires Git; on a default config Git is not Green,
         // so its prerequisites are not met.
         let projects = dtos.iter().find(|d| d.id == "projects").unwrap();

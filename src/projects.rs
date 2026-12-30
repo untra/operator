@@ -104,7 +104,7 @@ pub fn discover_projects_with_git(projects_path: &Path) -> Vec<DiscoveredProject
                 if git_info.is_some() || !llm_tools.is_empty() {
                     projects.push(DiscoveredProject {
                         name,
-                        path: path.clone(),
+                        path,
                         llm_tools,
                         git_info,
                     });
@@ -286,13 +286,13 @@ mod tests {
     fn test_discover_projects_empty_dir() {
         let temp = tempdir().unwrap();
         let projects = discover_projects(temp.path());
-        assert!(projects.is_empty());
+        assert!(projects.is_empty(), "{projects:?}");
     }
 
     #[test]
     fn test_discover_projects_nonexistent_path() {
         let projects = discover_projects(Path::new("/nonexistent/path"));
-        assert!(projects.is_empty());
+        assert!(projects.is_empty(), "{projects:?}");
     }
 
     #[test]
@@ -375,7 +375,7 @@ mod tests {
     #[test]
     fn test_tool_markers_contains_expected_tools() {
         let tool_names: Vec<&str> = tool_markers().iter().map(|(t, _)| *t).collect();
-        for name in ["claude", "gemini", "codex", "grok"] {
+        for name in ["claude", "gemini", "codex", "grok", "agy"] {
             assert!(tool_names.contains(&name), "missing {name}");
         }
     }
@@ -388,6 +388,7 @@ mod tests {
             ("gemini", "GEMINI.md"),
             ("codex", "CODEX.md"),
             ("grok", "GROK.md"),
+            ("agy", "GEMINI.md"),
         ] {
             assert!(
                 pairs.contains(&(tool, "AGENTS.md")),
@@ -478,7 +479,7 @@ mod tests {
         // Find each project
         let git_only = projects.iter().find(|p| p.name == "git-only").unwrap();
         assert!(git_only.git_info.is_some());
-        assert!(git_only.llm_tools.is_empty());
+        assert!(git_only.llm_tools.is_empty(), "{:?}", git_only.llm_tools);
 
         let marker_only = projects.iter().find(|p| p.name == "marker-only").unwrap();
         assert!(marker_only.git_info.is_none());
@@ -555,7 +556,7 @@ mod tests {
 
         let git_info = projects[0].git_info.as_ref().unwrap();
         // Should have a default branch (fallback to "main")
-        assert!(!git_info.default_branch.is_empty());
+        assert_ne!(git_info.default_branch, "");
     }
 
     #[test]
@@ -582,10 +583,11 @@ mod tests {
 
         let projects = discover_projects_with_git(temp.path());
         assert_eq!(projects.len(), 1);
-        assert_eq!(projects[0].llm_tools.len(), 3);
+        assert_eq!(projects[0].llm_tools.len(), 4);
         assert!(projects[0].llm_tools.contains(&"claude".to_string()));
         assert!(projects[0].llm_tools.contains(&"gemini".to_string()));
         assert!(projects[0].llm_tools.contains(&"codex".to_string()));
+        assert!(projects[0].llm_tools.contains(&"agy".to_string()));
     }
 
     #[test]
@@ -598,7 +600,7 @@ mod tests {
         let projects = discover_projects_with_git(temp.path());
         assert_eq!(projects.len(), 1);
         let tools = &projects[0].llm_tools;
-        for name in ["claude", "codex", "gemini", "grok"] {
+        for name in ["claude", "codex", "gemini", "grok", "agy"] {
             assert!(
                 tools.contains(&name.to_string()),
                 "AGENTS.md should match {name}"

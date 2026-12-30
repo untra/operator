@@ -39,7 +39,7 @@ GET /api/v1/model-servers/kinds/openai-api/models   # { reachable, models[], err
 [[delegators]]
 name = "codex-gpt"
 llm_tool = "codex"
-model = "gpt-4o"
+model = "gpt-5.3-codex"
 # model_server omitted → resolves to the implicit openai-api default
 ```
 

@@ -100,23 +100,15 @@ jobs:
         env:
           KUBECONFIG_DATA: ${{ secrets.KUBECONFIG }}
 
-      # Charts up to 0.2.14 labelled the immutable volumeClaimTemplates; the upgraded StatefulSet adopts the orphaned pod and PVC.
-      - name: Adopt legacy StatefulSet
-        run: |
-          legacy=$(kubectl -n operator get statefulset operator \
-            -o jsonpath='{.spec.volumeClaimTemplates[*].metadata.labels.helm\.sh/chart}')
-          if [ -n "$legacy" ]; then
-            kubectl -n operator delete statefulset operator --cascade=orphan
-          fi
-
-      # Helmfile owns the values: keep them, take this ref's chart and image, and reclaim fields from out-of-band kubectl edits.
       - name: Helm upgrade
         run: |
-          helm upgrade operator ./charts/operator -n operator \
-            --reset-then-reuse-values \
-            --force-conflicts \
-            --set image.repository="$REGISTRY_IMAGE" \
-            --set image.tag="${{ needs.build.outputs.tag }}@${{ needs.build.outputs.digest }}" \
+          set -e
+          saved=$(helm get values operator -n operator -o json)
+          values=$(printf '%s\n' "$saved" | jq -ce '(. // {}) | del(.bootstrap)')
+          printf '%s\n' "$values" | helm upgrade operator ./charts/operator -n operator \
+            --reset-values -f - \
+            --set-string image.repository="$REGISTRY_IMAGE" \
+            --set-string image.tag="${{ needs.build.outputs.tag }}@${{ needs.build.outputs.digest }}" \
             --wait
         env:
           REGISTRY_IMAGE: ${{ vars.REGISTRY_IMAGE }}

@@ -16,167 +16,20 @@ const WAL_RETRY_INTERVAL: Duration = Duration::from_millis(10);
 /// Ordered schema migrations. **Append only.**
 const MIGRATIONS: &[&str] = &[
     // v1 - initial schema.
-    r#"
-    -- The single admin account. `id` is pinned to 1 by CHECK, so a second
-    -- INSERT fails on the primary key rather than creating a second admin.
-    -- This is what makes concurrent bootstrap resolve to exactly one winner
-    -- without any application-level locking.
-    CREATE TABLE admin_account (
-        id              INTEGER PRIMARY KEY CHECK (id = 1),
-        subject         TEXT    NOT NULL,
-        password_hash   TEXT    NOT NULL,
-        -- Set while a mounted bootstrap secret has been accepted but the
-        -- operator has not yet chosen their own password.
-        awaiting_reset  INTEGER NOT NULL DEFAULT 0,
-        created_at      TEXT    NOT NULL,
-        updated_at      TEXT    NOT NULL
-    );
-
-    -- Ed25519 signing keys. Keyed by `kid` so a rotation can verify tokens
-    -- issued under the previous key until they expire.
-    CREATE TABLE signing_key (
-        kid         TEXT PRIMARY KEY,
-        private_pem TEXT NOT NULL,
-        public_pem  TEXT NOT NULL,
-        created_at  TEXT NOT NULL,
-        retired_at  TEXT
-    );
-
-    -- Opaque browser sessions. Only the hash of the cookie value is stored, so
-    -- a database read does not yield a usable cookie.
-    CREATE TABLE session (
-        id           TEXT PRIMARY KEY,
-        token_hash   TEXT NOT NULL UNIQUE,
-        csrf_hash    TEXT NOT NULL,
-        created_at   TEXT NOT NULL,
-        expires_at   TEXT NOT NULL,
-        last_used_at TEXT,
-        revoked_at   TEXT
-    );
-    CREATE INDEX idx_session_token_hash ON session(token_hash);
-
-    -- A refresh-token family is one continuous client authorization. Rotation
-    -- replaces the token within the family; presenting a retired token revokes
-    -- the whole family, which is why the family is a first-class row.
-    CREATE TABLE refresh_family (
-        id            TEXT PRIMARY KEY,
-        client_id     TEXT NOT NULL,
-        scopes        TEXT NOT NULL,
-        created_at    TEXT NOT NULL,
-        -- Absolute deadline, fixed at issuance and never extended by rotation.
-        absolute_expires_at TEXT NOT NULL,
-        last_used_at  TEXT,
-        revoked_at    TEXT,
-        revoked_reason TEXT
-    );
-
-    CREATE TABLE refresh_token (
-        id          TEXT PRIMARY KEY,
-        family_id   TEXT NOT NULL REFERENCES refresh_family(id) ON DELETE CASCADE,
-        token_hash  TEXT NOT NULL UNIQUE,
-        created_at  TEXT NOT NULL,
-        -- Idle deadline for this particular token in the chain.
-        expires_at  TEXT NOT NULL,
-        -- Set when redeemed. A redeemed token presented again is reuse.
-        consumed_at TEXT
-    );
-    CREATE INDEX idx_refresh_token_hash ON refresh_token(token_hash);
-    CREATE INDEX idx_refresh_token_family ON refresh_token(family_id);
-
-    -- In-flight device authorizations (RFC 8628).
-    CREATE TABLE device_authorization (
-        id               TEXT PRIMARY KEY,
-        device_code_hash TEXT NOT NULL UNIQUE,
-        user_code        TEXT NOT NULL UNIQUE,
-        client_id        TEXT NOT NULL,
-        scopes           TEXT NOT NULL,
-        created_at       TEXT NOT NULL,
-        expires_at       TEXT NOT NULL,
-        approved_at      TEXT,
-        denied_at        TEXT,
-        -- Set once exchanged, so a device code cannot be redeemed twice.
-        consumed_at      TEXT,
-        -- Enforces the poll interval without trusting the client.
-        last_polled_at   TEXT
-    );
-    CREATE INDEX idx_device_user_code ON device_authorization(user_code);
-
-    -- Service access keys. Hash-only: the secret is shown once at creation.
-    CREATE TABLE access_key (
-        id           TEXT PRIMARY KEY,
-        name         TEXT NOT NULL,
-        key_hash     TEXT NOT NULL UNIQUE,
-        scopes       TEXT NOT NULL,
-        created_at   TEXT NOT NULL,
-        expires_at   TEXT NOT NULL,
-        last_used_at TEXT,
-        revoked_at   TEXT
-    );
-    CREATE INDEX idx_access_key_hash ON access_key(key_hash);
-
-    -- Append-only audit trail. Never contains secrets.
-    CREATE TABLE audit_log (
-        id         INTEGER PRIMARY KEY AUTOINCREMENT,
-        at         TEXT NOT NULL,
-        event      TEXT NOT NULL,
-        subject    TEXT,
-        detail     TEXT,
-        succeeded  INTEGER NOT NULL
-    );
-    CREATE INDEX idx_audit_at ON audit_log(at);
-
-    -- Persisted rate limiting, so restarting the process does not reset an
-    -- attacker's budget. Keyed by bucket name (e.g. "login").
-    CREATE TABLE rate_limit (
-        bucket        TEXT PRIMARY KEY,
-        attempts      INTEGER NOT NULL DEFAULT 0,
-        first_at      TEXT NOT NULL,
-        last_at       TEXT NOT NULL,
-        -- Backoff only; never a permanent lockout. A permanent lockout on a
-        -- single-account system is a denial-of-service against the only human
-        -- who could undo it.
-        retry_after   TEXT
-    );
-    "#,
+    include_str!("migrations/001_initial.sql"),
     // v2 - one-previous-token CSRF grace window, so rotating the token from
     // one tab does not break mutations already in flight from another.
-    r"
-    ALTER TABLE session ADD COLUMN csrf_prev_hash TEXT;
-    ",
+    include_str!("migrations/002_csrf.sql"),
     // v3 - telemetry installation key for keyed hashing of personal-class
     // attributes. Pinned to one row so concurrent first starts agree on a key.
-    r"
-    CREATE TABLE telemetry_key (
-        id          INTEGER PRIMARY KEY CHECK (id = 1),
-        key         BLOB NOT NULL CHECK (length(key) = 32),
-        created_at  TEXT NOT NULL
-    );
-    ",
-    include_str!("identity_migration.sql"),
+    include_str!("migrations/003_telemetry.sql"),
+    include_str!("migrations/004_identity.sql"),
     // v5 - strip whitespace stored around OIDC issuers.
-    r"
-    UPDATE oidc_connection SET issuer = trim(issuer, ' ' || char(9, 10, 13))
-    WHERE issuer <> trim(issuer, ' ' || char(9, 10, 13))
-      AND NOT EXISTS (SELECT 1 FROM oidc_connection o WHERE o.issuer = trim(oidc_connection.issuer, ' ' || char(9, 10, 13)));
-    UPDATE operator_user SET issuer = trim(issuer, ' ' || char(9, 10, 13))
-    WHERE issuer <> trim(issuer, ' ' || char(9, 10, 13))
-      AND NOT EXISTS (SELECT 1 FROM operator_user o WHERE o.subject = operator_user.subject AND o.issuer = trim(operator_user.issuer, ' ' || char(9, 10, 13)));
-    ", // v6 - paired endpoint machines. The id is the endpoint's refresh-family
+    include_str!("migrations/005_issuers.sql"),
+    // v6 - paired endpoint machines. The id is the endpoint's refresh-family
     // id, so the family's revocation and expiry govern the endpoint too.
-    r"
-    CREATE TABLE endpoint (
-        id                TEXT PRIMARY KEY REFERENCES refresh_family(id),
-        name              TEXT NOT NULL,
-        created_at        TEXT NOT NULL,
-        revoked_at        TEXT,
-        launch_enabled    INTEGER NOT NULL DEFAULT 0,
-        -- Once an admin names it, the endpoint's reported hostname no longer does.
-        named_by_admin    INTEGER NOT NULL DEFAULT 0,
-        capabilities_json TEXT,
-        capabilities_hash TEXT,
-        last_seen_at      TEXT
-    );
-    ",
+    include_str!("migrations/006_endpoints.sql"),
+    include_str!("migrations/007_device_owners.sql"),
 ];
 
 /// Apply any migrations the database has not seen.
@@ -221,7 +74,7 @@ pub fn migrate(conn: &mut Connection) -> Result<()> {
         tx.execute_batch(migration)
             .with_context(|| format!("applying auth migration v{version}"))?;
         // `PRAGMA user_version` does not accept a bound parameter.
-        tx.execute_batch(&format!("PRAGMA user_version = {version}"))
+        tx.pragma_update(None, "user_version", i64::try_from(version)?)
             .with_context(|| format!("stamping auth schema version {version}"))?;
     }
 
@@ -314,11 +167,12 @@ mod tests {
         )
         .unwrap();
         migrate(&mut conn).unwrap();
-        for table in ["oidc_connection", "operator_user"] {
-            let issuer: String = conn
-                .query_row(&format!("SELECT issuer FROM {table}"), [], |r| r.get(0))
-                .unwrap();
-            assert_eq!(issuer, "https://identity.example/realm", "{table}");
+        for query in [
+            "SELECT issuer FROM oidc_connection",
+            "SELECT issuer FROM operator_user",
+        ] {
+            let issuer: String = conn.query_row(query, [], |r| r.get(0)).unwrap();
+            assert_eq!(issuer, "https://identity.example/realm", "{query}");
         }
     }
 
@@ -553,5 +407,19 @@ mod tests {
 
         let err = migrate(&mut conn).expect_err("a future schema must not be opened");
         assert!(err.to_string().contains("Downgrading is not supported"));
+    }
+
+    #[test]
+    fn test_embedded_queries_prepare_against_current_schema() {
+        let conn = migrated();
+        let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/auth/queries");
+        for entry in std::fs::read_dir(directory).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().is_some_and(|ext| ext == "sql") {
+                let sql = std::fs::read_to_string(&path).unwrap();
+                conn.prepare(&sql)
+                    .unwrap_or_else(|error| panic!("{} {error}", path.display()));
+            }
+        }
     }
 }

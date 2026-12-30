@@ -857,6 +857,9 @@ mod tests {
     fn test_expand_glob_no_match_returns_empty() {
         let dir = tempfile::tempdir().expect("tempdir");
         std::fs::write(dir.path().join("a.md"), "a").unwrap();
-        assert!(expand_glob(dir.path(), "*.rs").is_empty());
+        assert_eq!(
+            expand_glob(dir.path(), "*.rs"),
+            [] as [std::string::String; 0]
+        );
     }
 }

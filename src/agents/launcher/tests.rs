@@ -169,7 +169,7 @@ fn test_list_sessions_empty() {
 
     let launcher = Launcher::with_tmux_client(&config, mock).unwrap();
     let sessions = launcher.list_sessions().unwrap();
-    assert!(sessions.is_empty());
+    assert!(sessions.is_empty(), "{sessions:?}");
 }
 
 #[test]
@@ -200,7 +200,7 @@ fn test_list_sessions_tmux_not_installed() {
     let sessions = launcher.list_sessions().unwrap();
 
     // Should return empty list, not error
-    assert!(sessions.is_empty());
+    assert!(sessions.is_empty(), "{sessions:?}");
 }
 
 #[test]
@@ -2246,7 +2246,10 @@ mod zellij_launch {
             } else {
                 "zellij is not available"
             }));
-            assert!(client.list_tab_names().unwrap().is_empty());
+            assert!(
+                client.list_tab_names().unwrap().is_empty(),
+                "expected empty"
+            );
             assert_eq!(
                 std::fs::read_dir(config.tickets_path().join("operator/prompts"))
                     .unwrap()
@@ -2312,7 +2315,10 @@ mod zellij_launch {
             .to_string()
             .contains("Failed to start LLM agent in zellij tab"));
         assert!(error.to_string().contains("command submission rejected"));
-        assert!(boundary.list_tab_names().unwrap().is_empty());
+        assert!(
+            boundary.list_tab_names().unwrap().is_empty(),
+            "expected empty"
+        );
     }
 
     #[test]

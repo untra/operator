@@ -1,11 +1,7 @@
-// Password login. Rendered outside the app Layout: an unauthenticated visitor
-// has no sections to show in the sidebar, and every API call the shell makes
-// would 401.
-
 import { useState, useCallback } from "react";
-import { Link, Navigate, useNavigate } from "react-router-dom";
+import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { useHost } from "../host";
-import { ApiError } from "../api-client";
+import { ApiError, deviceApprovalQuery } from "../api-client";
 import { useApiMutation, useApiQuery, useResetSession } from "../api";
 import {
   bootstrapStatusQuery,
@@ -18,6 +14,8 @@ import { AuthCard, AuthField, AuthSubmit } from "@operator/webcomponents";
 
 export function LoginPage() {
   const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const deviceQuery = deviceApprovalQuery(params);
   const host = useHost();
   const providers = useApiQuery(oidcProvidersQuery());
   const [username, setUsername] = useState("");
@@ -34,6 +32,11 @@ export function LoginPage() {
       setError(null);
       try {
         await login.mutateAsync({ username, password });
+        if (deviceQuery) {
+          resetSession();
+          void navigate(`/device${deviceQuery}`, { replace: true });
+          return;
+        }
         const status = await setup.refetch();
         resetSession();
         void navigate(status.initialized ? "/" : "/onboarding", { replace: true });
@@ -46,11 +49,11 @@ export function LoginPage() {
         );
       }
     },
-    [login, username, password, navigate, resetSession, setup],
+    [login, username, password, navigate, resetSession, setup, deviceQuery],
   );
 
   if (bootstrap.data && bootstrap.data.state !== "complete") {
-    return <Navigate to="/setup" replace />;
+    return <Navigate to={`/setup${deviceQuery}`} replace />;
   }
 
   if (bootstrap.isLoading) {
@@ -61,6 +64,27 @@ export function LoginPage() {
     return (
       <AuthCard title="Sign in to Operator" error={bootstrap.error.message}>
         The Operator server status could not be loaded. Check the server and reload this page.
+      </AuthCard>
+    );
+  }
+
+  if (bootstrap.data?.oidc_only) {
+    return (
+      <AuthCard title="Sign in to Operator" error={providers.error?.message}>
+        {providers.isLoading
+          ? "Loading sign-in providers..."
+          : providers.data?.length
+            ? providers.data.map((provider) => (
+                <a
+                  key={provider.id}
+                  href={`${host.baseUrl()}/api/v1/auth/oidc/login/${encodeURIComponent(
+                    provider.id,
+                  )}${deviceQuery}`}
+                >
+                  Sign in with {provider.provider}
+                </a>
+              ))
+            : "Contact your administrator to configure a sign-in provider."}
       </AuthCard>
     );
   }
@@ -82,14 +106,6 @@ export function LoginPage() {
       }
       links={
         <>
-          {providers.data?.map((provider) => (
-            <a
-              key={provider.id}
-              href={`${host.baseUrl()}/api/v1/auth/oidc/login/${encodeURIComponent(provider.id)}`}
-            >
-              Sign in with {provider.provider}
-            </a>
-          ))}
           <Link to="/forgot-password">Forgot password?</Link>
           <Link to="/reset-password">Change password</Link>
         </>

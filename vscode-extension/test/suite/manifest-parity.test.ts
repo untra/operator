@@ -12,8 +12,9 @@ suite("Manifest Parity Tests", () => {
     activationEvents?: string[];
     contributes?: {
       commands?: Array<{ command: string }>;
+      menus?: { commandPalette?: Array<{ command: string; when?: string }> };
       views?: {
-        "operator-sidebar"?: Array<{ id: string }>;
+        "operator-sidebar"?: Array<{ id: string; when?: string }>;
       };
     };
   };
@@ -24,6 +25,22 @@ suite("Manifest Parity Tests", () => {
     packageJson = extension.packageJSON as typeof packageJson;
   });
 
+  test("premium views and palette actions share an entitlement key while local queues remain visible", () => {
+    const views = packageJson.contributes?.views?.["operator-sidebar"] ?? [];
+    const palette = packageJson.contributes?.menus?.commandPalette ?? [];
+    assert.strictEqual(views.find((v) => v.id === "operator-campaigns")?.when, "operator.premium");
+    for (const id of [
+      "operator-queue",
+      "operator-in-progress",
+      "operator-completed",
+      "operator-status",
+    ]) {
+      assert.ok(views.some((v) => v.id === id && !v.when));
+    }
+    for (const command of ["operator.openRemoteTargets", "operator.refreshCampaigns"]) {
+      assert.strictEqual(palette.find((c) => c.command === command)?.when, "operator.premium");
+    }
+  });
   // -----------------------------------------------------------------------
   // engines.vscode must be >= 1.140 for portable MCP / Agent Host files
   // -----------------------------------------------------------------------

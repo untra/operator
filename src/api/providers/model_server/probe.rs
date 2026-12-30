@@ -540,7 +540,7 @@ mod tests {
     #[test]
     fn test_parse_empty_list() {
         let models = parse_models(ModelServerKind::OpenAiCompat, r#"{"data":[]}"#).unwrap();
-        assert!(models.is_empty());
+        assert!(models.is_empty(), "{models:?}");
     }
 
     #[tokio::test]

@@ -391,7 +391,7 @@ mod tests {
         let service = KanbanIssueTypeService::new(tmp.path().to_path_buf());
 
         let types = service.read_catalog("jira", "NONEXISTENT").unwrap();
-        assert!(types.is_empty());
+        assert!(types.is_empty(), "{types:?}");
     }
 
     #[test]
@@ -454,7 +454,7 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let service = KanbanIssueTypeService::new(tmp.path().to_path_buf());
         let all = service.list_all_kanban_types().unwrap();
-        assert!(all.is_empty());
+        assert!(all.is_empty(), "{all:?}");
     }
 
     #[test]
